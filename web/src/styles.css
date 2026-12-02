@@ -132,6 +132,10 @@ button {
 .brand:hover {
   color: var(--text);
 }
+.topbar nav {
+  display: flex;
+  gap: 16px;
+}
 .topbar nav a {
   color: var(--muted);
   font-weight: 550;
