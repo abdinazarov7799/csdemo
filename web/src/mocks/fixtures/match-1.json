@@ -1,0 +1,12 @@
+{
+ "id": 1,
+ "map": "de_inferno",
+ "status": "failed",
+ "error": "demo parse error: unexpected end of file (truncated demo?)",
+ "tickrate": 64,
+ "rounds_total": 0,
+ "teams": [],
+ "players": [],
+ "rounds": [],
+ "highlights": []
+}
