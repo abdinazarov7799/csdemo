@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-csdemo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-csdemo}
+    volumes:
+      - ${CSDEMO_PGDATA_PATH:-./data/postgres}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CSDEMO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-csdemo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-csdemo}
+      CSDEMO_DATA_DIR: /data
+      CSDEMO_MAX_UPLOAD_MB: ${CSDEMO_MAX_UPLOAD_MB:-1024}
+      CSDEMO_MAX_DEMO_MB: ${CSDEMO_MAX_DEMO_MB:-3072}
+      CSDEMO_KEEP_FAILED_DEMOS: ${CSDEMO_KEEP_FAILED_DEMOS:-false}
+      CSDEMO_CORS_ORIGINS: ${CSDEMO_CORS_ORIGINS:-}
+    volumes:
+      - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
+    ports:
+      - "${CSDEMO_API_PORT:-8000}:8000"

@@ -1,0 +1,29 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+COPY requirements.txt .
+# Optional extra CA bundle for builds behind a TLS-intercepting proxy:
+#   docker build --secret id=extra_ca,src=/path/to/ca.pem ./server
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
+    pip install -r requirements.txt
+
+COPY csdemo ./csdemo
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+# Runs as root only long enough to fix ownership of the data volume, then drops
+# to this unprivileged user (see docker-entrypoint.sh).
+RUN useradd --system --uid 10001 csdemo && mkdir -p /data && chown csdemo /data
+
+ENV CSDEMO_DATA_DIR=/data
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status==200 else 1)"
+# One worker: background parsing runs in-process (a Redis queue replaces this in phase 2).
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["uvicorn", "csdemo.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
