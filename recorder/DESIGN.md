@@ -138,8 +138,9 @@ Each clip gets an `ffmpegEx` setting:
 The encoder is `h264_nvenc` (clipforge's arguments, CQ 19) when a test encode succeeds. Otherwise
 it is `libx264 -preset veryfast -crf 18`; `RECORDER_ENCODER` forces either one. HLAE writes only
 the WAV audio to disk. Afterwards, FFmpeg muxes the video and audio (video `-c copy`, AAC audio)
-with `+faststart`. "Vertical 9:16" is a centre crop scaled to 1080x1920 for now. Proper reframing
-is planned for phase 5.
+with `+faststart`. Phase 5 moved 9:16 out of the pipe: with clip options (every clip a current
+server creates) the pipe records the full 16:9 frame and the finalize step reframes it, see
+"Phase 5" below. Without options (an older server) the phase-2 centre crop still runs in the pipe.
 
 ### Safety: the owner always wins
 
@@ -173,6 +174,59 @@ writes a WAV into the take folder like `startMovieWav`. Everything after recordi
 finalize, ffprobe, upload/register, API state and Telegram delivery. `scripts/e2e_linux.sh` runs
 the complete pipeline.
 
+## Phase 5: montage, narezka, full round, effects
+
+### Data flow
+
+```
+web Montaj builder -> POST /api/montage/jobs {segments:[{match, steamid, start/end tick, kills, effects}], music, ...}
+   -> render_jobs + render_segments; every segment is a hidden Clip (kind "segment") + clip_options
+   -> csdemo:parse prepare_clips   slots of the POV player AND of the victims for POV switches
+   -> csdemo:video record_clip     the recorder batches ALL queued clips of one demo (montage segments
+                                   and highlight clips alike) -> one CS2 launch per demo
+recorder: plan per clip (effects below) -> HLAE pipe -> finalize (slow motion, 9:16) -> upload
+API: segment done -> csdemo:parse compose_render(job) -> once every segment is done/failed:
+   FFmpeg (server/csdemo/montage/compose.py): normalise, concat or xfade+acrossfade, music
+   (loop, offset, trim to length, fades, volume, optional sidechain ducking), libx264
+   -> a normal, visible Clip (kind montage|narezka|round) -> csdemo:bot notify_clip (Telegram)
+```
+
+Segments of several matches are recorded in one CS2 run per demo; the server reassembles them in
+the user's order. Failed segments are skipped (the result says so) unless all fail. A finished job
+can be re-composed with other music/transitions without recording again.
+
+### Effects (recorder/csdemo_recorder/effects.py)
+
+Every command was checked against the sources at the commits listed at the top. The options
+travel as `options` per clip in the claim response; the recorder applies them in the clip's setup
+stage and again in its self-sufficient start stage.
+
+| Effect | Console commands / processing | Source |
+|---|---|---|
+| HUD: full / kill feed only / none | `cl_drawhud 1` + `cl_draw_only_deathnotices 0`, `cl_drawhud 1` + `cl_draw_only_deathnotices 1`, `cl_drawhud 0` | CSDM `create-cs2-video-json-file.ts` (`cl_draw_only_deathnotices`), clipforge `render.rs` (`cl_drawhud`, `cl_draw_only_deathnotices`) |
+| X-ray | `spec_show_xray 0/1` | CSDM `create-cs2-video-json-file.ts`, `cs2-server-plugin/playback_overlay.cpp`; clipforge `render.rs` |
+| Kill-feed highlight of the POV player | `mirv_deathmsg clear`, `mirv_deathmsg localPlayer x<steamid64>` (`default` to switch off) | HLAE `AfxHookSource2/DeathMsg.cpp` (`localPlayer default\|<userid>\|<xuid>...`, XUID written `x<number>`), `shared/MirvDeathMsgFilter.cpp` `MirvDeathMsg::localPlayer`; CSDM uses `mirv_deathmsg clear` at the setup tick and the filter form `attackerIsLocal=1` for the same highlight |
+| Voice chat | `voice_enable 1`, `tv_listen_voice_indices -1`, `tv_listen_voice_indices_h -1` (off: `0`s) | CSDM `json-actions-file-generator.ts` `enablePlayerVoices`/`disablePlayerVoices`; per-player masks: `generate-player-voices-values.ts` (`effects.voice_mask`) |
+| Slow motion (whole segment or ±0.5 s around each kill, 0.5x/0.25x) | `mirv_streams record fps <fps/speed>` in the start stage (reset at the end stage), then `setpts`/`atempo` and `fps=<fps>` in finalize | HLAE `RenderSystemDX11Hooks.cpp`: while recording, `host_framerate` = `mirv_streams record fps`, i.e. a fixed 1/fps game-time step per frame, so more frames per game second = real slow-motion frames. clipforge records at `fps*3` when slow-mo is on and retimes with `setpts`/`atempo` (`render.rs` `post_filter`, `stretch`). We do not use `demo_timescale`/`host_timescale`: with HLAE's fixed frame time they are unnecessary, and CSDM only uses `demo_timescale` for interactive playback speed |
+| Enemy POV of the death | "switch": at `kill - 2 s` `spec_mode 1` + `spec_player <victim slot>`, back to the POV player at `kill + 0.3 s` (extra `mirv_cmd addAtTick` stages `c<id>_pov<k>`/`_pov<k>b`); "replay": an extra segment from the victim's POV (`kill - 3 s` .. `kill + 0.6 s`) right after | CSDM camera actions (`addSpecPlayer(tick, slot)`, slot = user id + 1, `fetch-match-players-slots.ts`); the victim's slot is resolved like the POV player's (demoparser2, `clips/slots.py`) |
+| 9:16 | finalize: `crop` mode = a 9:16 window centred on the screen centre (the crosshair in first-person POV), plus the top-right kill-feed corner (36 % x 30 % of the frame) scaled to 62 % of the width and overlaid at the top; `blur` mode = the whole frame fitted to the width over a blurred, darkened, zoomed copy | FFmpeg filters only (needs a `;` filter graph, which we keep out of the console `options` string) |
+
+Slow motion multiplies the recording time (fps/speed frames per game second), so the batch
+timeout weights each clip by `rec_fps/fps` (`Batch.total_seconds`).
+
+### Not feasible in CS2 today (not implemented, not faked)
+
+- **Skin changer**: HLAE for CS2 has no skin/inventory command (its CS2 hook commands:
+  `mirv_camio, mirv_campath, mirv_cmd, mirv_colors, mirv_deathmsg, mirv_fov, mirv_glow,
+  mirv_noflash, mirv_panorama, mirv_replace_name, mirv_sky, mirv_streams, mirv_viewmodel, ...`);
+  `SceneSystem.cpp` only filters skinned materials for render passes. Changing skins needs a
+  memory-writing tool that is a VAC risk for the account and outside HLAE.
+- **Map swap / custom map**: a demo plays only on the map it was recorded on.
+- **"Fun mode"** (big heads, custom models etc.) and **kill-feed icons/custom HUD**: no supported
+  command; CSDM and clipforge do not offer it either. Possible later as FFmpeg overlays.
+- **Exact damage numbers / hit markers** (clipforge draws them with FFmpeg `drawtext` from parsed
+  hurt events): possible future work, not part of phase 5.
+
 ## Unverified (needs the Windows PC)
 
 These come from reading the sources above, not from running them:
@@ -185,3 +239,10 @@ These come from reading the sources above, not from running them:
 4. NVENC on the RTX 5070 with the FFmpeg build the owner installs (preflight test-encodes).
 5. 1440p needs a desktop of at least that size, because the window cannot be larger than the
    screen.
+6. Phase 5 effects in a real CS2 session: `mirv_deathmsg localPlayer x<steamid>` highlighting,
+   `spec_show_xray`, `voice_enable`/`tv_listen_voice_indices` in GOTV demos (voice is only there if
+   the server recorded it), the victim POV switch timing, and that a changed
+   `mirv_streams record fps` between `record end` and the next `record start` is honoured
+   (HLAE reads it at record start, `RenderSystemDX11Hooks.cpp`).
+7. The kill-feed corner coordinates for the 9:16 crop (36 % x 30 % top right) are a guess for
+   CS2's default HUD scale; adjust `effects.vertical_graph` after seeing a real recording.

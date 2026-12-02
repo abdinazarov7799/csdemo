@@ -62,6 +62,18 @@ class Settings(BaseSettings):
     telegram_bot_username: str = ""  # without @, for the t.me deep link in the web UI
     telegram_link_code_minutes: int = 15
 
+    # --- phase 5: montage / music --------------------------------------------
+    music_max_mb: int = 30  # per uploaded music file (validated with ffprobe)
+    ffmpeg_bin: str = "ffmpeg"
+    ffprobe_bin: str = "ffprobe"
+    # Montage composition (concat, crossfades, music) runs in the parse worker on the CPU.
+    montage_x264_preset: str = "veryfast"
+    montage_crf: int = 20
+
+    @property
+    def music_dir(self) -> Path:
+        return self.data_dir / "music"
+
     @property
     def upload_dir(self) -> Path:
         return self.data_dir / "uploads"

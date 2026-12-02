@@ -70,3 +70,35 @@ Clip object: `{id, match_id, map, highlight_id, round, kind, detail, steamid, pl
 - Demo retention: after a successful parse the demo is kept zstd-compressed in `CSDEMO_DEMO_ARCHIVE_DIR`
   (`match_<id>.dem.zst`) for `CSDEMO_DEMO_RETENTION_DAYS` (default 30, 0 = phase-1 behaviour: deleted right away),
   then deleted by the worker (daily 04:15, never while a clip of that match is queued/recording). Clips stay.
+
+## Phase 5 (montage, narezka, full round, effects, music) — see server/csdemo/api/montage.py, server/csdemo/montage/
+Effects object (per clip/segment, all optional): `{hud: "full"|"deathnotices"|"none"|null, xray: bool, highlight_kills: bool,
+  voice: bool|null, slowmo: "off"|"kill"|"all", speed: 1|0.5|0.25, enemy_pov: "off"|"switch"|"replay"}`.
+- `POST /api/highlights/{id}/clip` additionally accepts `framing: "crop"|"blur"` (9:16: crop centred on the crosshair with the
+  kill feed overlaid, or the full frame over a blurred background) and `effects` (`enemy_pov: "replay"` → 400, needs a montage).
+  Identical requests (same options) still return the existing clip.
+- `GET /api/clips` hides montage segments (`kind: "segment"`); new filter `kind=`. Clip kinds now also `montage|narezka|round`.
+- `GET /api/montage/kills?steamid=&match_id=&weapon=&headshot=&map=&round=&limit=&offset=` → `{total, weapons, maps, kills:[{id, match_id,
+  map, played_at, tickrate, round, tick, time_in_round_s, attacker_*, victim_*, weapon, headshot, wallbang, through_smoke, noscope,
+  distance_m, demo_available}]}`
+- Music: `GET /api/montage/music` → `[{id, name, size, duration_s, format, codec, url, created_at}]` (own tracks);
+  `POST /api/montage/music` (multipart `file`, ≤ `CSDEMO_MUSIC_MAX_MB` (30) MiB, container/codec checked with ffprobe:
+  AAC/M4A, MP3, OGG (vorbis/opus/flac), WAV (PCM); 400 with a reason otherwise, 413 when too large) → 201 track;
+  `GET /api/montage/music/{id}/file`; `DELETE /api/montage/music/{id}`.
+- `POST /api/montage/jobs` body `{kind: "montage"|"narezka"|"round", title?, resolution, fps, orientation, framing,
+  transition: "none"|"crossfade", transition_s (0.1..2), game_volume (0..2), duck, merge_overlaps (default true),
+  music: {music_id, offset_s, volume, fade_in_s, fade_out_s}|null, segments: [{match_id, steamid, start_tick, end_tick, round?, label?,
+  kills: [{tick, victim_steamid, victim_name}], effects}] (1..60)}` → 201 job. Overlapping segments of the same player/match/effects are
+  merged; `enemy_pov: "replay"` adds a victim-POV segment after each kill. 409 when a demo is not archived, 400 for players that did not play.
+- `POST /api/montage/jobs/round {match_id, round, steamid, resolution?, fps?, orientation?, framing?, effects?, music?}` → 201 job with one
+  segment: freeze-time end − 2 s … round end + 3 s (capped at the next round's start).
+- Job object: `{id, kind, title, status: "recording"|"composing"|"done"|"failed", progress 0..1, note, error, requested_by, resolution,
+  fps, orientation, options, shared, segments_total, segments_done, segments_failed, duration_s, output_clip: clip|null, created_at,
+  updated_at, finished_at, segments?: [{id, position, match_id, map, round, steamid, player_name, start_tick, end_tick, label, clip_id,
+  status, progress, error, duration_s}]}`. `GET /api/montage/jobs[?mine=true]` (without segments), `GET /api/montage/jobs/{id}`.
+- `POST /api/montage/jobs/{id}/recompose {transition?, transition_s?, game_volume?, duck?, music?, remove_music?}` → compose again
+  from the recorded segments (409 while running). `PATCH /api/montage/jobs/{id} {shared?, title?}`. `DELETE /api/montage/jobs/{id}`
+  deletes the job and its segment recordings; the result clip stays in the gallery.
+- `GET /api/montage/feed` → `[{job_id, title, kind, requested_by, finished_at, clip}]` (results marked shared).
+- Recorder claim: each clip carries `options` (effects + `framing`, `killfeed_overlay`, `kill_ticks`, `pov_switches:[{from_tick, to_tick,
+  steamid, name, slot}]`) or `null` (phase-2 behaviour). The result of a job is a normal clip (Telegram via `notify_clip`).

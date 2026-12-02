@@ -1,0 +1,274 @@
+/* Phase 5: kill selection, montage builder, jobs, friends feed */
+
+.kf-row.kf-selectable {
+  grid-template-columns: 20px 40px minmax(0, 1fr) auto;
+}
+.kf-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kf-pick input,
+.pk-table input[type="checkbox"],
+.seg-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .kf-row.kf-selectable {
+    grid-template-columns: 20px 34px minmax(0, 1fr);
+  }
+  .kf-row.kf-selectable .kf-dist {
+    grid-column: 3;
+  }
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #1a1206;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* builder layout */
+.mt-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .mt-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.mt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.mt-toolbar .spacer {
+  flex: 1;
+}
+.seg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seg-row {
+  display: grid;
+  grid-template-columns: 22px 26px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.seg-row.dragging {
+  opacity: 0.45;
+}
+.seg-row.drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.seg-handle {
+  cursor: grab;
+  color: var(--dim);
+  font-size: 18px;
+  line-height: 22px;
+  user-select: none;
+  text-align: center;
+}
+.seg-handle:active {
+  cursor: grabbing;
+}
+.seg-num {
+  font-weight: 800;
+  color: var(--muted);
+  line-height: 22px;
+}
+.seg-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.seg-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.seg-fx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12px;
+}
+.seg-fx label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.seg-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mini-select,
+.mt-form select,
+.mt-form input[type="text"],
+.mt-form input[type="number"],
+.pk-filters select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-2);
+  background: var(--panel-3);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.mt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mt-form .row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mt-form label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mt-form input[type="range"] {
+  accent-color: var(--accent);
+  width: 100%;
+}
+.mt-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.music-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.music-row audio {
+  height: 30px;
+  max-width: 100%;
+}
+.drop-hint {
+  border: 1px dashed var(--border-2);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+}
+
+/* jobs */
+.job-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.job-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.job-card video {
+  width: 100%;
+  max-height: 420px;
+  border-radius: 8px;
+  background: #000;
+}
+.job-segs {
+  display: flex;
+  gap: 3px;
+}
+.job-segs span {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-3);
+}
+.job-segs span.done {
+  background: var(--good);
+}
+.job-segs span.failed {
+  background: var(--bad);
+}
+.job-segs span.recording,
+.job-segs span.encoding {
+  background: var(--accent);
+}
+
+/* player kills */
+.pk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.pk-table td,
+.pk-table th {
+  white-space: nowrap;
+}
+.round-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* two more nav links (Montaj, Do'stlar): let the nav scroll sideways on phones instead of widening the page */
+@media (max-width: 720px) {
+  .topbar nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .topbar nav a {
+    flex: none;
+  }
+  .topbar .brand span {
+    display: none;
+  }
+}
+.topbar nav a {
+  display: inline-flex;
+  align-items: center;
+}

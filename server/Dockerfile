@@ -6,6 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
+# Phase 5: ffprobe validates music uploads, ffmpeg composes montages (worker).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 # Optional extra CA bundle for builds behind a TLS-intercepting proxy:
 #   docker build --secret id=extra_ca,src=/path/to/ca.pem ./server

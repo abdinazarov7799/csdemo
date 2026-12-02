@@ -14,13 +14,14 @@ import {
   requestClip,
 } from "../api/clips";
 import { kindLabel } from "../lib/format";
+import { DEFAULT_EFFECTS } from "../api/montage";
 import "../clips.css";
 
 const RESOLUTIONS: Resolution[] = ["720p", "1080p", "1440p"];
 const FPS: Fps[] = [60, 120];
 const ORIENTATIONS: { value: Orientation; label: string; hint?: string }[] = [
   { value: "horizontal", label: "Gorizontal (16:9)" },
-  { value: "vertical", label: "Vertikal (9:16)", hint: "markazdan kesiladi" },
+  { value: "vertical", label: "Vertikal (9:16)", hint: "nishon markazida, kill-feed bilan yoki xira fon" },
 ];
 
 export function ClipProgress({ clip }: { clip: Clip }) {
@@ -43,7 +44,15 @@ export function ClipProgress({ clip }: { clip: Clip }) {
 }
 
 export function ClipDialog({ highlight, onClose }: { highlight: Highlight; onClose: () => void }) {
-  const [opts, setOpts] = useState<ClipOptions>({ resolution: "1080p", fps: 60, orientation: "horizontal" });
+  const [opts, setOpts] = useState<ClipOptions>({
+    resolution: "1080p",
+    fps: 60,
+    orientation: "horizontal",
+    framing: "crop",
+    effects: { ...DEFAULT_EFFECTS },
+  });
+  const fx = opts.effects ?? DEFAULT_EFFECTS;
+  const setFx = (patch: Partial<typeof fx>) => setOpts({ ...opts, effects: { ...fx, ...patch } });
   const [clipId, setClipId] = useState<number | null>(null);
   const qc = useQueryClient();
   const ref = useRef<HTMLDialogElement>(null);
@@ -106,6 +115,36 @@ export function ClipDialog({ highlight, onClose }: { highlight: Highlight; onClo
                   {o.label}
                 </label>
               ))}
+            </fieldset>
+            {opts.orientation === "vertical" && (
+              <fieldset className="opt-group">
+                <legend>Vertikal kadr</legend>
+                {([["crop", "Nishon markazida + kill-feed"], ["blur", "To'liq kadr, xira fon"]] as const).map(([v, l]) => (
+                  <label key={v} className={`chip${opts.framing === v ? " on" : ""}`}>
+                    <input type="radio" name="framing" checked={opts.framing === v} onChange={() => setOpts({ ...opts, framing: v })} />
+                    {l}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="opt-group">
+              <legend>Effektlar</legend>
+              <label className={`chip${fx.slowmo === "kill" ? " on" : ""}`} title="Har bir kill atrofida 0.5x">
+                <input type="checkbox" checked={fx.slowmo === "kill"} onChange={(e) => setFx({ slowmo: e.target.checked ? "kill" : "off", speed: 0.5 })} />
+                Slow-mo
+              </label>
+              <label className={`chip${fx.xray ? " on" : ""}`}>
+                <input type="checkbox" checked={fx.xray} onChange={(e) => setFx({ xray: e.target.checked })} />
+                X-ray
+              </label>
+              <label className={`chip${fx.enemy_pov === "switch" ? " on" : ""}`} title="Kill oldidan raqib ko'zi bilan">
+                <input type="checkbox" checked={fx.enemy_pov === "switch"} onChange={(e) => setFx({ enemy_pov: e.target.checked ? "switch" : "off" })} />
+                Raqib POV
+              </label>
+              <label className={`chip${fx.hud === "none" ? " on" : ""}`}>
+                <input type="checkbox" checked={fx.hud === "none"} onChange={(e) => setFx({ hud: e.target.checked ? "none" : "deathnotices" })} />
+                HUDsiz
+              </label>
             </fieldset>
             {create.isError && <p className="error-text">{(create.error as Error).message}</p>}
             <div className="dialog-actions">

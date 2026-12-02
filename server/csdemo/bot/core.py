@@ -22,7 +22,8 @@ from .config import get_bot_settings
 
 log = logging.getLogger("csdemo.bot")
 
-KIND_UZ = {"ace": "ACE", "4k": "4K", "3k": "3K", "clutch": "Clutch", "ninja_defuse": "Ninja defuse"}
+KIND_UZ = {"ace": "ACE", "4k": "4K", "3k": "3K", "clutch": "Clutch", "ninja_defuse": "Ninja defuse",
+           "montage": "Montaj", "narezka": "Narezka", "round": "Raund"}  # fmt: skip
 STATUS_UZ = {
     "queued": "navbatda",
     "recording": "yozilmoqda",
@@ -63,7 +64,7 @@ def latest_clips(chat_id: int, limit: int = 5) -> tuple[str | None, list[tuple[C
         if link is None:
             return None, []
         clips = s.scalars(
-            select(Clip).where(Clip.requested_by == link.steamid).order_by(Clip.id.desc()).limit(limit)
+            select(Clip).where(Clip.requested_by == link.steamid, Clip.kind != "segment").order_by(Clip.id.desc()).limit(limit)
         ).all()
         maps = {m.id: m.map for m in s.scalars(select(Match).where(Match.id.in_({c.match_id for c in clips}))).all()}
         return link.steamid, [(c, maps.get(c.match_id) or "") for c in clips]
@@ -71,6 +72,10 @@ def latest_clips(chat_id: int, limit: int = 5) -> tuple[str | None, list[tuple[C
 
 def clip_title(c: Clip, map_name: str) -> str:
     kind = KIND_UZ.get(c.kind, c.kind)
+    if c.kind in ("montage", "narezka"):  # phase 5: may span rounds and matches
+        return f"{kind}: {c.detail or c.player_name}"
+    if c.kind == "round":  # phase 5: a full round from one player's POV
+        return f"{c.player_name} — to'liq raund {c.round}" + (f" ({map_name})" if map_name else "")
     detail = f" {c.detail}" if c.detail and c.detail.lower() != c.kind.lower() else ""
     where = f" · {map_name}" if map_name else ""
     return f"{c.player_name} — {kind}{detail} (Raund {c.round}{where})"

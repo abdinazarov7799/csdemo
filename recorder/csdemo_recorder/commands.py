@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
+from .effects import hud_commands, rec_fps, setup_commands
 from .models import Batch, ClipSpec
 
 PREFIX = "csdemo_rec_"
@@ -212,18 +213,28 @@ def clip_ticks(c: ClipSpec, tickrate: int, lead_s: float) -> ClipTicks:
     )
 
 
-def spec_command(c: ClipSpec) -> str:
-    if c.spec_slot:
-        return f"spec_player {int(c.spec_slot)}"
+def spec_command(c: ClipSpec, slot: int | None = None, name: str | None = None) -> str:
+    if slot is None and name is None:
+        slot, name = c.spec_slot, c.player_name
+    if slot:
+        return f"spec_player {int(slot)}"
     # Fallback when the slot could not be resolved: by name (less reliable).
-    name = c.player_name.replace('"', "").replace(";", "")
+    name = (name or "").replace('"', "").replace(";", "")
     return f'spec_player "{name}"'
 
 
-def hud_commands(hud: str) -> list[str]:
-    if hud == "none":
-        return ["cl_drawhud 0"]
-    return ["cl_drawhud 1", f"cl_draw_only_deathnotices {1 if hud == 'deathnotices' else 0}"]
+def pov_switches(c: ClipSpec, t: ClipTicks) -> list:
+    """The clip's POV switches that fall inside its recording, clamped to it, without overlaps."""
+    out, last = [], t.start
+    for sw in c.effects.pov_switches if c.effects else ():
+        a, b = max(sw.from_tick, t.start + 1, last + 1), min(sw.to_tick, t.end - 1)
+        if b - a < 2 or (not sw.slot and not sw.name):
+            continue
+        out.append(type(sw)(a, b, sw.steamid, sw.slot, sw.name))
+        last = b
+    return out
+
+
 
 
 def build_plan(
@@ -247,12 +258,18 @@ def build_plan(
         take_dir = f"{slash(work_dir)}/c{c.id}"
         out = outputs[c.id] = f"{take_dir}/video.mp4"
         name = f"csdemo_c{c.id}"
-        parts = ffmpeg_template_parts(ffmpeg_exe, out, enc, video_filter(c.orientation, batch.width, batch.height))
+        e = c.effects
+        # Phase 5: with effects the frame is recorded as is (16:9) and reframed for
+        # 9:16 in the finalize step (effects.post_plan); without (an older server)
+        # the phase-2 centre crop runs inside the HLAE pipe.
+        vf = video_filter(c.orientation, batch.width, batch.height) if e is None else video_filter("horizontal", batch.width, batch.height)
+        parts = ffmpeg_template_parts(ffmpeg_exe, out, enc, vf)
         # all FFmpeg settings are created once, when playback starts
         settings += hlae_setting_commands(name, parts)
+        fx = [] if e is None else setup_commands(e, c.steamid, default_hud=opts.hud, default_voice=opts.player_voices)
         files[plan.stage(c.id, "setup")] = "\n".join(
             [
-                *hud_commands(opts.hud),
+                *(hud_commands(opts.hud) if e is None else fx),
                 # CSDM: spec_mode 1 must come before spec_player
                 "spec_mode 1",
                 spec_command(c),
@@ -266,12 +283,18 @@ def build_plan(
                 f'mirv_streams record name "{take_dir}"',
                 f"mirv_streams record screen settings {name}",
                 f"mirv_streams record startMovieWav {1 if opts.record_audio else 0}",
+                # slow motion: more frames per game second (HLAE fixed frame time = 1/fps)
+                *([] if e is None else [f"mirv_streams record fps {rec_fps(batch.fps, e)}", *fx]),
                 spec_command(c),
                 "mirv_streams record start",
             ]
         )
         for p in t.progress:
             files[f"{PREFIX}p_{p}"] = ""
+        # Victim POV (or any other player) for part of the clip, then back.
+        for k, sw in enumerate(pov_switches(c, t)):
+            files[plan.stage(c.id, f"pov{k}")] = "\n".join(["spec_mode 1", spec_command(c, sw.slot, sw.name)])
+            files[plan.stage(c.id, f"pov{k}b")] = "\n".join(["spec_mode 1", spec_command(c)])
 
     def schedule(c: ClipSpec) -> list[str]:
         t = ticks[c.id]
@@ -281,6 +304,9 @@ def build_plan(
             f'mirv_cmd addAtTick {t.start} "exec {plan.stage(c.id, "start")}"',
         ]
         lines += [f'mirv_cmd addAtTick {p} "exec {PREFIX}p_{p}"' for p in t.progress]
+        for k, sw in enumerate(pov_switches(c, t)):
+            lines.append(f'mirv_cmd addAtTick {sw.from_tick} "exec {plan.stage(c.id, f"pov{k}")}"')
+            lines.append(f'mirv_cmd addAtTick {sw.to_tick} "exec {plan.stage(c.id, f"pov{k}b")}"')
         lines.append(f'mirv_cmd addAtTick {t.end} "exec {plan.stage(c.id, "end")}"')
         return lines
 
@@ -291,6 +317,8 @@ def build_plan(
 
     for i, c in enumerate(clips):
         end = ["mirv_streams record end"]
+        if c.effects is not None and rec_fps(batch.fps, c.effects) != batch.fps:
+            end.append(f"mirv_streams record fps {batch.fps}")
         if i + 1 < len(clips):
             nxt = clips[i + 1]
             end += ["mirv_cmd clear", *schedule(nxt), seek(nxt)]

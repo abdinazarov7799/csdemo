@@ -50,6 +50,9 @@ export const KIND_LABEL: Record<string, string> = {
   "3k": "3K",
   clutch: "Clutch",
   ninja_defuse: "Ninja defuse",
+  montage: "Montaj",
+  narezka: "Narezka",
+  round: "Raund",
 };
 export const kindLabel = (k: HighlightKind) => KIND_LABEL[k] ?? k;
 

@@ -40,11 +40,18 @@ function ClipCard({ clip, canDelete }: { clip: Clip; canDelete: boolean }) {
           <span className="ellipsis">{clip.player_name}</span>
         </div>
         <div className="muted small">
-          <Link to={`/matches/${clip.match_id}?round=${clip.round}`}>{mapName(clip.map ?? "")}</Link> · Raund {clip.round}
-          {clip.detail && clip.detail.toLowerCase() !== clip.kind ? ` · ${clip.detail}` : ""}
+          {clip.kind === "montage" || clip.kind === "narezka" ? (
+            <>{clip.detail}</>
+          ) : (
+            <>
+              <Link to={`/matches/${clip.match_id}?round=${clip.round}`}>{mapName(clip.map ?? "")}</Link> · Raund {clip.round}
+              {clip.detail && clip.detail.toLowerCase() !== clip.kind && clip.kind !== "round" ? ` · ${clip.detail}` : ""}
+            </>
+          )}
         </div>
         <div className="muted small num">
           {clip.resolution} · {clip.fps} FPS{vertical ? " · 9:16" : ""}
+          {clip.duration_s ? ` · ${Math.round(clip.duration_s)} s` : ""}
           {clip.status === "done" ? ` · ${formatBytes(clip.file_size)}` : ""} · {formatDate(clip.created_at)}
         </div>
         <div className="clip-actions">

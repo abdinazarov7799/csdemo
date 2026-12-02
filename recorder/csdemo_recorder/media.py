@@ -77,3 +77,27 @@ def finalize(ffmpeg: str, video: Path, wav: Path | None, dest: Path, audio_bitra
         raise RuntimeError(f"ffmpeg mux failed: {r.stderr.strip()[-500:]}")
     tmp.replace(dest)
     return dest
+
+
+def finalize_post(ffmpeg: str, video: Path, wav: Path | None, dest: Path, graph: str, enc: list[str],
+                  audio_bitrate: str = "192k") -> Path:  # fmt: skip
+    """Phase 5: re-encode with a post-processing graph (slow motion, 9:16 reframing).
+
+    ``graph`` comes from effects.post_plan and has the outputs [v] and, when a
+    WAV is given, [a]. The video encoder is the recorder's (NVENC or libx264).
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.stem + ".part.mp4")
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video)]
+    if wav is not None:
+        cmd += ["-i", str(wav)]
+    cmd += ["-filter_complex", graph, "-map", "[v]"]
+    if wav is not None:
+        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", audio_bitrate, "-ar", "48000"]
+    cmd += [*enc, "-movflags", "+faststart", str(tmp)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, creationflags=NO_WINDOW)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg post-processing failed: {r.stderr.strip()[-800:]}")
+    tmp.replace(dest)
+    return dest

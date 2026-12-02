@@ -20,6 +20,7 @@ from csdemo.importer.api import router as imports_router
 
 from . import clips as clips_api
 from . import internal as internal_api
+from . import montage as montage_api
 from . import telegram as telegram_api
 from .analytics import router as analytics_router
 from .auth import current_user
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(imports_router)
     app.include_router(analytics_router)  # phase 4: replay / heatmap / duels / metrics / maps
     app.include_router(players_router)  # phase 4: player profiles
+    app.include_router(montage_api.router)  # phase 5: montage / narezka / full round, music
     return app
 
 

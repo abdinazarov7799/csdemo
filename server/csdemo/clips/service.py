@@ -96,6 +96,10 @@ def prepare_clips(match_id: int) -> list[int]:
             return []
         archive_path = Path(archive.path)
         wanted = [(c.start_tick, c.steamid) for c in clips]
+        # phase 5: players the recorder switches to during a clip (victim POV)
+        from csdemo.montage.service import extra_slot_requests
+
+        wanted += extra_slot_requests(s, [c.id for c in clips])
 
     try:
         slots = resolve_slots(archive_path, wanted, max_bytes=settings.max_demo_mb * 1024 * 1024)
@@ -113,6 +117,9 @@ def prepare_clips(match_id: int) -> list[int]:
                 c.note = "player slot not found; the recorder will spectate by name"
             c.prepared = True
             ready.append(c.id)
+        from csdemo.montage.service import apply_extra_slots
+
+        apply_extra_slots(s, ready, slots)
         s.commit()
     return ready
 
@@ -152,6 +159,9 @@ def claim_batch(s: Session, clip_id: int, recorder_id: str) -> dict | None:
         c.attempts = (c.attempts or 0) + 1
     s.commit()
     w, h = RESOLUTIONS.get(clip.resolution, RESOLUTIONS["1080p"])
+    from csdemo.montage.service import options_for
+
+    options = options_for(s, [c.id for c in siblings])  # phase 5 effects; None = phase-2 behaviour
     return {
         "match_id": clip.match_id,
         "map": match.map if match else "",
@@ -177,6 +187,7 @@ def claim_batch(s: Session, clip_id: int, recorder_id: str) -> dict | None:
                 "start_tick": c.start_tick,
                 "end_tick": c.end_tick,
                 "orientation": c.orientation,
+                "options": options.get(c.id),
             }
             for c in siblings
         ],

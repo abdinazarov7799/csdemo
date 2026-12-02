@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from csdemo import queue
 from csdemo.api.models import utcnow
 from csdemo.clips.service import MAX_CLIP_ATTEMPTS, archive_of, claim_batch, clip_dict
+from csdemo.montage.hooks import segment_finished
 
 from .config import get_settings
 from .db import get_db
@@ -111,6 +112,8 @@ async def set_status(clip_id: int, body: StatusIn, db: Session = Depends(get_db)
     db.commit()
     if requeue and queue.enabled():
         await queue.enqueue_record(c.id, defer_s=get_settings().clip_batch_delay_s)
+    if c.status == "failed":
+        await segment_finished(db, c)  # phase 5: a failed segment may complete its montage
     return clip_dict(c)
 
 
@@ -120,7 +123,9 @@ async def _finish(db: Session, c: Clip, file_name: str, size: int, duration_s, w
     c.duration_s, c.width, c.height, c.encoder = duration_s, width, height, encoder
     c.finished_at = c.updated_at = utcnow()
     db.commit()
-    if queue.enabled():
+    if await segment_finished(db, c):
+        pass  # phase 5: a montage segment is not sent on its own; its job is composed instead
+    elif queue.enabled():
         await queue.enqueue_notify(c.id)
     log.info("clip %s done: %s (%s bytes)", c.id, file_name, size)
     return clip_dict(c)

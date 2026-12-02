@@ -19,6 +19,10 @@ x-csdemo-env: &csdemo-env
   CSDEMO_TICK_ANALYTICS: ${CSDEMO_TICK_ANALYTICS:-true}
   CSDEMO_REPLAY_HZ: ${CSDEMO_REPLAY_HZ:-8}
   CSDEMO_KEEP_FULL_TICKS: ${CSDEMO_KEEP_FULL_TICKS:-true}
+  # Montages (phase 5): music upload limit, composition quality (worker, libx264).
+  CSDEMO_MUSIC_MAX_MB: ${CSDEMO_MUSIC_MAX_MB:-30}
+  CSDEMO_MONTAGE_X264_PRESET: ${CSDEMO_MONTAGE_X264_PRESET:-veryfast}
+  CSDEMO_MONTAGE_CRF: ${CSDEMO_MONTAGE_CRF:-20}
 
 x-csdemo-volumes: &csdemo-volumes
   - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
