@@ -36,6 +36,8 @@ export interface Clip {
   note: string | null;
   error: string | null;
   requested_by: string | null;
+  /** Visible to friends (Kliplar gallery, friends feed); private by default. */
+  shared?: boolean;
   file_url: string | null;
   file_size: number | null;
   duration_s: number | null;
@@ -124,6 +126,11 @@ export function listClips(params: { mine?: boolean; match_id?: number } = {}): P
 export function getClip(id: number): Promise<Clip> {
   if (USE_MOCKS) return loadMocks().then((m) => m.getClip(id));
   return call("GET", `/api/clips/${id}`);
+}
+
+export function setClipShared(id: number, shared: boolean): Promise<Clip> {
+  if (USE_MOCKS) return loadMocks().then((m) => m.setClipShared(id, shared));
+  return call("PATCH", `/api/clips/${id}`, { shared });
 }
 
 export function deleteClip(id: number): Promise<{ ok: boolean }> {

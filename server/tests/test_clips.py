@@ -200,11 +200,13 @@ def test_clip_request_and_full_recorder_protocol(client, tmp_path):
     assert len(client.get(f"/api/matches/{mid}/clip-info").json()["clips"]) == 3
 
     # streamed files must not pin a DB connection for the whole (browser-held) stream
+    from csdemo.api.auth import User
     from csdemo.api.clips import clip_file
     from csdemo.api.db import get_sessionmaker
     from csdemo.api.internal import demo_file
 
-    for call in (lambda s: clip_file(c1["id"], db=s), lambda s: demo_file(mid, db=s)):
+    admin = User(steamid="76561197960265728", anonymous=False, is_admin=True)
+    for call in (lambda s: clip_file(c1["id"], db=s, user=admin), lambda s: demo_file(mid, db=s)):
         with get_sessionmaker()() as s:
             call(s)
             assert not s.in_transaction()

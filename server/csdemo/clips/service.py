@@ -51,6 +51,7 @@ def clip_dict(c: Clip, match: Match | None = None) -> dict:
         "note": c.note,
         "error": c.error,
         "requested_by": c.requested_by,
+        "shared": bool(c.shared),
         "file_url": f"/api/clips/{c.id}/file" if c.status == "done" and c.file_name else None,
         "file_size": c.file_size,
         "duration_s": c.duration_s,

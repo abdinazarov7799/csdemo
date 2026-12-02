@@ -8,6 +8,7 @@ import {
   getMe,
   isClipActive,
   listClips,
+  setClipShared,
   telegramLinkCode,
   telegramStatus,
 } from "../api/clips";
@@ -21,6 +22,13 @@ function ClipCard({ clip, canDelete }: { clip: Clip; canDelete: boolean }) {
   const del = useMutation({
     mutationFn: () => deleteClip(clip.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["clips"] }),
+  });
+  const share = useMutation({
+    mutationFn: (v: boolean) => setClipShared(clip.id, v),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["clips"] });
+      qc.invalidateQueries({ queryKey: ["feed"] });
+    },
   });
   const vertical = clip.orientation === "vertical";
   return (
@@ -59,6 +67,18 @@ function ClipCard({ clip, canDelete }: { clip: Clip; canDelete: boolean }) {
             <a className="btn btn-sm" href={`${clip.file_url}?download=1`} download>
               Yuklab olish
             </a>
+          )}
+          {canDelete && (
+            <label className="toggle small" title="Boshqa do'stlar ham bu klipni ko'radi (Kliplar, lenta)">
+              <input
+                type="checkbox"
+                data-testid="clip-share"
+                checked={!!clip.shared}
+                disabled={share.isPending}
+                onChange={(e) => share.mutate(e.target.checked)}
+              />{" "}
+              Do'stlarga ko'rsatish
+            </label>
           )}
           {canDelete && !(clip.status === "recording" || clip.status === "encoding") && (
             <button

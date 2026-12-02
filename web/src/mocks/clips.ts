@@ -26,7 +26,7 @@ export async function requestClip(highlightId: number, opts: ClipOptions): Promi
       const c: Clip = {
         id: nextId++, match_id: m.id, map: m.map, highlight_id: h.id, round: h.round, kind: h.kind, detail: h.detail,
         steamid: h.steamid, player_name: h.player_name, start_tick: h.start_tick, end_tick: h.end_tick, ...opts,
-        status: "queued", progress: 0, note: null, error: null, requested_by: "76561198000000001", file_url: null,
+        status: "queued", progress: 0, note: null, error: null, requested_by: "76561198000000001", shared: false, file_url: null,
         file_size: null, duration_s: null, width: null, height: null, created_at: new Date().toISOString(), finished_at: null,
       };
       clips.unshift(c);
@@ -47,6 +47,13 @@ export async function getClip(id: number): Promise<Clip> {
   const c = clips.find((x) => x.id === id);
   if (!c) throw new ApiError(404, "clip not found");
   advance(c);
+  return { ...c };
+}
+
+export async function setClipShared(id: number, shared: boolean): Promise<Clip> {
+  const c = clips.find((x) => x.id === id);
+  if (!c) throw new ApiError(404, "clip not found");
+  c.shared = shared;
   return { ...c };
 }
 

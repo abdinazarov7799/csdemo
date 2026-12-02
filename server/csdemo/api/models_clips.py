@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, utcnow
@@ -61,6 +61,8 @@ class Clip(Base):
     error: Mapped[str | None] = mapped_column(Text)
     recorder_id: Mapped[str | None] = mapped_column(String(64))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # Visible to the other allowlisted users (the friends feed); default private.
+    shared: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     file_name: Mapped[str | None] = mapped_column(String(255))  # relative to the clip dir
     file_size: Mapped[int | None] = mapped_column(BigInteger)

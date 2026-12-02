@@ -150,9 +150,10 @@ export interface Job {
 }
 
 export interface FeedItem {
-  job_id: number;
+  /** null for a shared highlight clip (no montage job) */
+  job_id: number | null;
   title: string;
-  kind: JobKind;
+  kind: JobKind | string; // a highlight kind for shared clips
   requested_by: string | null;
   finished_at: string | null;
   clip: Clip;

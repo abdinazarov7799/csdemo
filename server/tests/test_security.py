@@ -139,3 +139,110 @@ def test_logout_revokes_the_session_server_side(auth_client, monkeypatch):
     auth_client.cookies.clear()
     assert _callback(auth_client).status_code == 302
     assert auth_client.get("/api/matches").status_code == 200
+
+
+# --------------------------------------------------------------------------- M4: clip / job privacy
+
+
+def login_as(c, monkeypatch, steamid):
+    _fake_verify(monkeypatch)
+    c.cookies.clear()
+    assert _callback(c, steamid).status_code == 302
+
+
+def _done(clip_id, tmp_path):
+    from csdemo.api.db import get_sessionmaker
+    from csdemo.api.models import utcnow
+    from csdemo.api.models_clips import Clip
+    from csdemo.api.config import get_settings
+
+    d = get_settings().clips_dir
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"clip_{clip_id}.mp4").write_bytes(b"\0" * 10)
+    with get_sessionmaker()() as s:
+        c = s.get(Clip, clip_id)
+        c.status, c.file_name, c.finished_at, c.progress = "done", f"clip_{clip_id}.mp4", utcnow(), 1.0
+        s.commit()
+
+
+def test_clips_are_private_until_shared(auth_client, monkeypatch, tmp_path):
+    c = auth_client
+    login_as(c, monkeypatch, ALICE)
+    mid = upload(c)
+    hl = c.get(f"/api/matches/{mid}").json()["highlights"]
+    clip = c.post(f"/api/highlights/{hl[0]['id']}/clip", json={}).json()
+    assert clip["shared"] is False and clip["requested_by"] == ALICE
+    _done(clip["id"], tmp_path)
+    assert [x["id"] for x in c.get("/api/clips").json()] == [clip["id"]]
+
+    login_as(c, monkeypatch, BOB)
+    assert c.get("/api/clips").json() == []
+    assert c.get(f"/api/clips/{clip['id']}").status_code == 404
+    assert c.get(f"/api/clips/{clip['id']}/file").status_code == 404
+    assert c.get(f"/api/matches/{mid}/clip-info").json()["clips"] == []
+    assert c.get("/api/montage/feed").json() == []
+    assert c.patch(f"/api/clips/{clip['id']}", json={"shared": True}).status_code == 404
+    assert c.delete(f"/api/clips/{clip['id']}").status_code == 404
+
+    login_as(c, monkeypatch, ALICE)
+    assert c.patch(f"/api/clips/{clip['id']}", json={"shared": True}).json()["shared"] is True
+
+    login_as(c, monkeypatch, BOB)
+    assert [x["id"] for x in c.get("/api/clips").json()] == [clip["id"]]
+    assert c.get(f"/api/clips/{clip['id']}/file").status_code == 200
+    feed = c.get("/api/montage/feed").json()
+    assert [(f["job_id"], f["clip"]["id"]) for f in feed] == [(None, clip["id"])]
+    assert c.patch(f"/api/clips/{clip['id']}", json={"shared": False}).status_code == 403  # not the owner
+    assert c.delete(f"/api/clips/{clip['id']}").status_code == 403
+
+    login_as(c, monkeypatch, ALICE)
+    c.patch(f"/api/clips/{clip['id']}", json={"shared": False})
+    login_as(c, monkeypatch, ADMIN)
+    assert [x["id"] for x in c.get("/api/clips").json()] == [clip["id"]]  # the admin sees everything
+    assert c.get(f"/api/clips/{clip['id']}").status_code == 200
+
+
+def test_render_jobs_are_private_until_shared(auth_client, monkeypatch):
+    c = auth_client
+    login_as(c, monkeypatch, ALICE)
+    mid = upload(c)
+    k = c.get("/api/montage/kills", params={"steamid": "a1", "match_id": mid}).json()["kills"][0]
+    seg = {"match_id": mid, "steamid": "a1", "start_tick": k["tick"] - 128, "end_tick": k["tick"] + 64,
+           "kills": [{"kill_id": k["id"]}]}  # fmt: skip
+    job = c.post("/api/montage/jobs", json={"segments": [seg]}).json()
+    assert [j["id"] for j in c.get("/api/montage/jobs").json()] == [job["id"]]
+
+    login_as(c, monkeypatch, BOB)
+    assert c.get("/api/montage/jobs").json() == []
+    assert c.get(f"/api/montage/jobs/{job['id']}").status_code == 404
+    seg_clip = job["segments"][0]["clip_id"]
+    assert c.get(f"/api/clips/{seg_clip}").status_code == 404  # its segment recordings too
+
+    login_as(c, monkeypatch, ALICE)
+    assert c.patch(f"/api/montage/jobs/{job['id']}", json={"shared": True}).json()["shared"] is True
+    login_as(c, monkeypatch, BOB)
+    assert [j["id"] for j in c.get("/api/montage/jobs").json()] == [job["id"]]
+    assert c.get(f"/api/montage/jobs/{job['id']}").status_code == 200
+    assert c.patch(f"/api/montage/jobs/{job['id']}", json={"shared": False}).status_code == 403
+    login_as(c, monkeypatch, ADMIN)
+    assert [j["id"] for j in c.get("/api/montage/jobs").json()] == [job["id"]]
+
+
+def test_clip_dedupe_only_within_the_same_owner(auth_client, monkeypatch, tmp_path):
+    from csdemo.api.config import get_settings
+
+    c = auth_client
+    login_as(c, monkeypatch, ALICE)
+    mid = upload(c)
+    hid = c.get(f"/api/matches/{mid}").json()["highlights"][0]["id"]
+    a = c.post(f"/api/highlights/{hid}/clip", json={}).json()
+    assert c.post(f"/api/highlights/{hid}/clip", json={}).json()["id"] == a["id"]  # same owner: deduped
+    _done(a["id"], tmp_path)
+
+    login_as(c, monkeypatch, BOB)
+    b = c.post(f"/api/highlights/{hid}/clip", json={}).json()
+    assert b["id"] != a["id"] and b["requested_by"] == BOB
+    assert c.delete(f"/api/clips/{b['id']}").json() == {"ok": True}
+    assert (get_settings().clips_dir / f"clip_{a['id']}.mp4").is_file()  # Alice's recording survives
+    login_as(c, monkeypatch, ALICE)
+    assert c.get(f"/api/clips/{a['id']}").json()["status"] == "done"
