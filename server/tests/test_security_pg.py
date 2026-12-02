@@ -31,10 +31,11 @@ def pg(tmp_path, monkeypatch):
     monkeypatch.setenv("CSDEMO_DATABASE_URL", f"{PG_URL}{sep}options=-csearch_path%3D{schema}")
     monkeypatch.setenv("CSDEMO_DATA_DIR", str(tmp_path / "data"))
     _clear_caches()
-    import csdemo.importer.models  # noqa: F401  (registers the import tables)
-    from csdemo.api.db import get_engine, init_db
+    from csdemo import migrate
+    from csdemo.api.config import get_settings
+    from csdemo.api.db import get_engine
 
-    init_db()
+    migrate.migrate(get_settings().database_url)  # Alembic, like the api container
     yield tmp_path
     get_engine().dispose()
     _clear_caches()
