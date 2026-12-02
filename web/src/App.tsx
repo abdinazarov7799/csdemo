@@ -3,6 +3,8 @@ import { USE_MOCKS } from "./api/client";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import PlayerPage from "./pages/PlayerPage";
+import PlayersPage from "./pages/PlayersPage";
 
 export default function App() {
   return (
@@ -14,6 +16,7 @@ export default function App() {
         </Link>
         <nav>
           <Link to="/">O'yinlar</Link>
+          <Link to="/players">O'yinchilar</Link>
         </nav>
         {USE_MOCKS && <span className="mock-badge" title="VITE_USE_MOCKS=1">MOCK</span>}
       </header>
@@ -21,6 +24,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<MatchesPage />} />
           <Route path="/matches/:id" element={<MatchPage />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/players/:steamid" element={<PlayerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
