@@ -31,3 +31,11 @@ services:
       - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
     ports:
       - "${CSDEMO_API_PORT:-8000}:8000"
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${CSDEMO_WEB_PORT:-8080}:80"
