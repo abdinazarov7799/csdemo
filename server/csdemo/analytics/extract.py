@@ -303,6 +303,15 @@ def _extract_events(p, data: dict, td: TickData) -> dict[str, list[dict]]:
                 }
             )
     bomb.sort(key=lambda b: b["tick"])
+    # Some demos (e.g. MatchZy 2024) have no bomb_planted events: the bomb was
+    # planted where the last plant started (the planter can't move meanwhile).
+    for n in sorted({b["round"] for b in bomb if b["type"] in ("exploded", "defused", "defuse_start")}):
+        if any(b["type"] == "planted" and b["round"] == n for b in bomb):
+            continue
+        starts = [b for b in bomb if b["type"] == "plant_start" and b["round"] == n]
+        if starts:
+            bomb.append({**starts[-1], "type": "planted", "synthetic": True})
+    bomb.sort(key=lambda b: b["tick"])
     # plant position = planter's position; exploded/defused happen at the plant spot
     for b in bomb:
         if b["pos"] is None and b["type"] in ("exploded", "defused"):

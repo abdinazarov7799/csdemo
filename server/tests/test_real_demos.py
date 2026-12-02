@@ -17,7 +17,7 @@ import pytest
 from csdemo.decompress import decompress_to
 from csdemo.highlights import detect_highlights
 from csdemo.parser import parse_demo
-from csdemo.stats import compute_player_stats
+from csdemo.stats import compute_player_stats, counts_as_death
 from tests.conftest import demo_files
 
 DEMOS = demo_files()
@@ -39,6 +39,14 @@ def match(request):
     return parsed(request.param)
 
 
+def halftime(rounds) -> int | None:
+    """Rounds per half: the round after which team1 first changes side."""
+    for prev, cur in zip(rounds, rounds[1:]):
+        if cur["team1_side"] != prev["team1_side"]:
+            return prev["number"]
+    return None
+
+
 def test_rounds_and_scores(match):
     rounds, teams = match["rounds"], match["teams"]
     assert [r["number"] for r in rounds] == list(range(1, len(rounds) + 1))
@@ -48,20 +56,32 @@ def test_rounds_and_scores(match):
     for prev, cur in zip(rounds, rounds[1:]):
         assert cur["start_tick"] > prev["end_tick"]
         assert cur["score_team1"] + cur["score_team2"] == prev["score_team1"] + prev["score_team2"] + 1
+    players_per_side = max(len(r["participants"]) for r in rounds) // 2
     for r in rounds:
         assert r["winner"] in ("T", "CT") and r["winner_team"] in ("team1", "team2")
         assert r["start_tick"] <= r["freeze_end_tick"] <= r["end_tick"]
         sides = list(r["participants"].values())
         assert sides.count("T") >= 1 and sides.count("CT") >= 1
         assert len(sides) <= 12
-    # MR12: a finished match is won with 13 (or ≥16 in overtime) unless someone surrendered.
+    # MR12 (MR8 in 2v2 wingman): sides swap after the first half; a finished
+    # match is won with half+1 rounds, or in MR3 overtime (unless someone surrendered).
+    h = halftime(rounds) or (8 if players_per_side <= 2 else 12)
+    assert h == (8 if players_per_side <= 2 else 12), h
     if not rounds[-1]["reason"].endswith("surrender"):
         hi, lo = max(s1, s2), min(s1, s2)
-        assert hi == 13 or (hi >= 16 and hi - lo >= 2 and lo >= 12), (s1, s2)
-    # halftime: sides swap after round 12 when the match went that far
-    if len(rounds) > 12:
-        assert rounds[11]["team1_side"] != rounds[12]["team1_side"]
-        assert all(r["team1_side"] == rounds[0]["team1_side"] for r in rounds[:12])
+        assert hi == h + 1 or (hi >= h + 4 and hi - lo >= 2 and lo >= h), (s1, s2)
+    first = rounds[0]["team1_side"]
+    second = "T" if first == "CT" else "CT"
+    for r in rounds:
+        n = r["number"]
+        if n <= h:
+            want = first
+        elif n <= 2 * h:
+            want = second
+        else:  # overtime: MR3 halves; each overtime starts on the sides the previous half ended on
+            k = (n - 2 * h - 1) // 3
+            want = second if ((k + 1) // 2) % 2 == 0 else first
+        assert r["team1_side"] == want, n
 
 
 def test_scores_match_game_scoreboard(match):
@@ -81,21 +101,27 @@ def test_kills_consistent_with_deaths(match):
     kills, stats = match["kills"], match["player_stats"]
     nrounds = len(match["rounds"])
     assert all(1 <= k["round"] <= nrounds for k in kills)
-    total_deaths = len([k for k in kills if k["victim_steamid"] in {p["steamid"] for p in stats}])
+    total_deaths = len([k for k in kills if k["victim_steamid"] in {p["steamid"] for p in stats} and counts_as_death(k)])
     assert sum(p["deaths"] for p in stats) == total_deaths
     enemy_kills = [k for k in kills if k["attacker_steamid"] and k["attacker_side"] and k["victim_side"]
                    and k["attacker_side"] != k["victim_side"]]  # fmt: skip
     assert sum(p["kills"] for p in stats) <= len(enemy_kills)
-    assert sum(p["kills"] for p in stats) <= sum(p["deaths"] for p in stats)
-    # nobody dies more than once per round
+    # kills on a bot are kills, but the bot's death is nobody's death
+    bot_deaths = len([k for k in kills if k.get("victim_controlling_bot")])
+    assert sum(p["kills"] for p in stats) <= sum(p["deaths"] for p in stats) + bot_deaths
+    # nobody dies more than once per round (after freeze time; a bot controlled
+    # by an already dead player is reported with that player's steamid)
+    rmap = {r["number"]: r for r in match["rounds"]}
     per = {}
     for k in kills:
+        if k["tick"] < rmap[k["round"]]["freeze_end_tick"] or k.get("victim_controlling_bot"):
+            continue
         per[(k["round"], k["victim_steamid"])] = per.get((k["round"], k["victim_steamid"]), 0) + 1
     assert max(per.values()) == 1
     # each round: at most 5 deaths per side (+ substitutes)
     for r in match["rounds"]:
         rk = [k for k in kills if k["round"] == r["number"]]
-        assert len(rk) <= len(r["participants"]) + 2
+        assert len(rk) <= len(r["participants"]) + 2 + len([t for t in match["bot_takeovers"] if t["round"] == r["number"]])
 
 
 def test_stats_match_game_scoreboard(match):
@@ -106,13 +132,24 @@ def test_stats_match_game_scoreboard(match):
         g = sb.get(p["steamid"])
         if not g or g.get("kills") is None or p["team_kills"]:
             continue
+        if p["steamid"] in reconnected(match):
+            continue  # some servers reset a player's counters when they reconnect
         compared += 1
         assert p["kills"] == g["kills"], p["name"]
         assert p["deaths"] == g["deaths"], p["name"]
         assert p["assists"] + p["flash_assists"] == g["assists"], p["name"]
         if g.get("damage"):
             assert abs(p["damage_total"] - g["damage"]) <= max(30, 0.03 * g["damage"]), p["name"]
-    assert compared >= 6
+    assert compared >= min(6, len(match["player_stats"]))
+
+
+def reconnected(match) -> set[str]:
+    """Players who missed rounds between their first and last round."""
+    seen: dict[str, list[int]] = {}
+    for r in match["rounds"]:
+        for sid in r["participants"]:
+            seen.setdefault(sid, []).append(r["number"])
+    return {sid for sid, ns in seen.items() if ns[-1] - ns[0] + 1 != len(ns)}
 
 
 def test_player_stats_plausible(match):
@@ -124,6 +161,9 @@ def test_player_stats_plausible(match):
         assert 0 <= p["hs_pct"] <= 100 and 0 <= p["kast_pct"] <= 100
         assert -1.0 <= p["rating"] <= 3.5
         assert p["clutches_won"] <= p["clutches_attempted"]
+        assert p["clutches_attempted"] == sum(p[f"clutches_1v{x}_attempted"] for x in range(1, 6))
+        assert p["clutches_won"] == sum(p[f"clutches_1v{x}_won"] for x in range(1, 6))
+        assert 0 <= p["rating_v1"] <= 3.5
         assert p["mk_2k"] + p["mk_3k"] + p["mk_4k"] + p["mk_5k"] <= p["rounds_played"]
         assert 2 * p["mk_2k"] + 3 * p["mk_3k"] + 4 * p["mk_4k"] + 5 * p["mk_5k"] <= p["kills"]
         assert p["utility_damage"] <= p["damage_total"]
@@ -151,3 +191,47 @@ def test_highlights_reference_valid_rounds(match):
         if h["kind"] == "clutch":
             assert h["detail"].startswith("1v")
             assert r["winner"] == r["participants"].get(h["steamid"], r["winner"])
+
+
+def test_disconnects_and_bot_takeovers_reference_valid_rounds(match):
+    nrounds = len(match["rounds"])
+    for e in match["disconnects"] + match["bot_takeovers"]:
+        assert 1 <= e["round"] <= nrounds and e["steamid"]
+    # a player controlling a bot is never also credited with that bot's kills
+    stats = {p["steamid"]: p for p in match["player_stats"]}
+    for k in match["kills"]:
+        if k.get("attacker_controlling_bot"):
+            assert k["attacker_steamid"] in {t["steamid"] for t in match["bot_takeovers"] if t["round"] == k["round"]}
+    assert all(p["kills"] >= 0 for p in stats.values())
+
+
+# Known real demos (gitlab.com/akiver/cs-demos) with facts checked by hand.
+KNOWN = {
+    # MR3 overtime once: 12-12 after regulation, 16-12 in OT.
+    "renown_1363_2025_ancient_ot.dem": {"map": "de_ancient", "rounds": 28, "scores": (12, 16)},
+    # two overtimes: 15-15 after the first one, 19-17.
+    "esplay_2025_mirage_2ot.dem": {"map": "de_mirage", "rounds": 36, "scores": (19, 17)},
+    # knife round + several restarts before the live match.
+    "matchzy_2024_nuke.dem": {"map": "de_nuke", "rounds": 17, "scores": (13, 4)},
+    # a player leaves and comes back; teammates take over his bot in 14 rounds.
+    "5eplay_2023_nuke_bots.dem": {"map": "de_nuke", "rounds": 22, "scores": (9, 13), "takeovers": 14},
+    # 2v2 wingman, MR8.
+    "esplay_2025_vertigo_wingman.dem": {"map": "de_vertigo", "rounds": 14, "scores": (5, 9)},
+}
+
+
+@pytest.mark.parametrize("name", sorted(KNOWN))
+def test_known_demo_facts(name):
+    path = next((p for p in DEMOS if p.name == name), None)
+    if path is None:
+        pytest.skip(f"{name} not in CSDEMO_TEST_DEMOS")
+    m, want = parsed(str(path)), KNOWN[name]
+    assert m["meta"]["map"] == want["map"]
+    assert len(m["rounds"]) == want["rounds"]
+    assert (m["teams"][0]["score"], m["teams"][1]["score"]) == want["scores"]
+    if "takeovers" in want:
+        assert len(m["bot_takeovers"]) == want["takeovers"]
+    # identities survive halftime and every overtime side switch
+    for p in m["players"]:
+        sides = {r["participants"].get(p["steamid"]) == r["team1_side"] for r in m["rounds"] if p["steamid"] in r["participants"]}
+        assert len(sides) == 1, p["name"]
