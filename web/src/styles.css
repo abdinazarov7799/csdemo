@@ -1098,3 +1098,24 @@ td.rating {
     padding-right: 2px;
   }
 }
+
+/* world deaths, suicides, team kills */
+.side-text-none {
+  color: var(--text);
+}
+.kf-world {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-weight: 600;
+  font-style: italic;
+}
+.kf-row--world,
+.kf-row--suicide {
+  background: rgba(255, 255, 255, 0.03);
+}
+.marker-tk {
+  background: rgba(229, 96, 90, 0.25);
+  color: #ffb0ab;
+}

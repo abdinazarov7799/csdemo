@@ -53,7 +53,7 @@ export default function MatchesPage() {
                   <th className="c">Hisob</th>
                   <th className="hide-sm">Raundlar</th>
                   <th className="hide-sm">Davomiyligi</th>
-                  <th>Sana</th>
+                  <th>Yuklangan</th>
                   <th>Holat</th>
                 </tr>
               </thead>

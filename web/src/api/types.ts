@@ -2,8 +2,8 @@
 
 export type Side = "CT" | "T";
 export type TeamKey = "team1" | "team2";
-/** Contract lists queued | parsed | failed; anything else (e.g. "parsing") is treated as in-progress. */
-export type MatchStatus = "queued" | "parsed" | "failed" | (string & {});
+/** Backend lifecycle: queued -> parsing -> parsed | failed. Unknown values are treated as in-progress. */
+export type MatchStatus = "queued" | "parsing" | "parsed" | "failed" | (string & {});
 
 export interface UploadResponse {
   match_id: number;
@@ -13,8 +13,10 @@ export interface UploadResponse {
 export interface MatchSummary {
   id: number;
   map: string;
+  /** Currently always null (CS2 demos carry no reliable timestamp). */
   played_at: string | null;
   uploaded_at: string;
+  /** Final score of the team that finished the match on T / on CT. */
   score_t: number;
   score_ct: number;
   team1_name: string;
@@ -85,7 +87,8 @@ export interface Highlight {
   steamid: string;
   player_name: string;
   kind: HighlightKind;
-  detail: string;
+  /** "3k" | "4k" | "ace" for multi-kills, "1vX" for clutches, "N T alive" for ninja defuses. */
+  detail: string | null;
   start_tick: number;
   end_tick: number;
   kills: number;
@@ -108,13 +111,15 @@ export interface Kill {
   round: number;
   tick: number;
   time_in_round_s: number;
-  attacker_steamid: string;
-  attacker_name: string;
-  attacker_team: TeamKey;
+  /** null for world deaths (fall damage, bomb, ...); attacker_name is then "world". */
+  attacker_steamid: string | null;
+  attacker_name: string | null;
+  attacker_team: TeamKey | null;
   victim_steamid: string;
-  victim_name: string;
-  victim_team: TeamKey;
+  victim_name: string | null;
+  victim_team: TeamKey | null;
   assister_name: string | null;
+  /** "world" when the server reports no weapon. */
   weapon: string;
   headshot: boolean;
   wallbang: boolean;

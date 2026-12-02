@@ -61,7 +61,8 @@ const WEAPONS: Record<string, string> = {
   mac10: "MAC-10", mp9: "MP9", mp7: "MP7", mp5sd: "MP5-SD", ump45: "UMP-45", p90: "P90", bizon: "PP-Bizon",
   nova: "Nova", xm1014: "XM1014", mag7: "MAG-7", sawedoff: "Sawed-Off", negev: "Negev", m249: "M249",
   hegrenade: "HE granata", inferno: "Molotov", molotov: "Molotov", incgrenade: "Incendiary",
-  knife: "Pichoq", taser: "Zeus x27", world: "Dunyo", g3sg1: "G3SG1", scar20: "SCAR-20",
+  knife: "Pichoq", taser: "Zeus x27", world: "Dunyo", worldspawn: "Dunyo", trigger_hurt: "Dunyo",
+  planted_c4: "C4 bomba", c4: "C4 bomba", smokegrenade: "Tutun granata", flashbang: "Flashbang", decoy: "Decoy", g3sg1: "G3SG1", scar20: "SCAR-20",
 };
 export function weaponLabel(w: string): string {
   const key = w.toLowerCase().replace(/^weapon_/, "");
@@ -84,7 +85,10 @@ export function normalizePercents(players: Player[]): Player[] {
 }
 
 /** Which side a team played in a given round, derived from the round's winner info. */
-export function teamSideInRound(round: Round, team: TeamKey): Side {
+export function teamSideInRound(round: Round, team: TeamKey): Side;
+export function teamSideInRound(round: Round, team: TeamKey | null): Side | null;
+export function teamSideInRound(round: Round, team: TeamKey | null): Side | null {
+  if (!team) return null;
   if (round.winner_team === team) return round.winner;
   return round.winner === "CT" ? "T" : "CT";
 }

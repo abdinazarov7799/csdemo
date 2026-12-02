@@ -164,6 +164,22 @@ function genMatch(cfg) {
     if (reason === "time_ran_out") endT = 115;
     const endTick = liveTick + Math.round(endT * TICKRATE);
 
+    // CTs still alive (out of range) when the bomb explodes can die to it: a "world" death.
+    if (reason === "bomb_exploded" && alive[loserTeam].length && R() < 0.6) {
+      const victim = alive[loserTeam][0];
+      const k = {
+        round: n, tick: endTick, time_in_round_s: r1(endT),
+        attacker_steamid: null, attacker_name: "world", attacker_team: null,
+        victim_steamid: victim.steamid, victim_name: victim.name, victim_team: loserTeam,
+        assister_name: null, weapon: "planted_c4", headshot: false, wallbang: false, through_smoke: false,
+        noscope: false, attacker_blind: false, distance_m: null,
+      };
+      kills.push(k); rk.push(k);
+      st[victim.steamid].deaths++;
+      diedAt[victim.steamid] = { t: endT, by: null };
+      alive[loserTeam] = alive[loserTeam].filter((p) => p !== victim);
+    }
+
     if (winnerTeam === "team1") s1++; else s2++;
     rounds.push({
       number: n, winner: winnerSide, winner_team: winnerTeam, reason,
@@ -187,7 +203,7 @@ function genMatch(cfg) {
         highlights.push({
           round: n, steamid: p.steamid, player_name: p.name,
           kind: pk === 5 ? "ace" : pk === 4 ? "4k" : "3k",
-          detail: `${pk} kill, ${ks.filter((k) => k.headshot).length} HS`,
+          detail: pk === 5 ? "ace" : `${pk}k`,
           start_tick: ks[0].tick - 3 * TICKRATE, end_tick: ks[ks.length - 1].tick + 2 * TICKRATE, kills: pk,
         });
       }
@@ -209,7 +225,7 @@ function genMatch(cfg) {
       const p = byName[special.ninja];
       highlights.push({
         round: n, steamid: p.steamid, player_name: p.name, kind: "ninja_defuse",
-        detail: `${alive[loserTeam].length} T tirik`, start_tick: endTick - 8 * TICKRATE, end_tick: endTick + TICKRATE,
+        detail: `${alive[loserTeam].length} T alive`, start_tick: endTick - 8 * TICKRATE, end_tick: endTick + TICKRATE,
         kills: (roundKillsBy[p.steamid] || []).length,
       });
     }
@@ -257,8 +273,9 @@ function genMatch(cfg) {
   const lastTick = rounds[N - 1].end_tick;
   const summary = {
     id: cfg.id, map: cfg.map, played_at: cfg.playedAt, uploaded_at: cfg.uploadedAt,
-    score_t: rounds.filter((r) => r.winner === "T").length,
-    score_ct: rounds.filter((r) => r.winner === "CT").length,
+    // final score of the team that finished on each side
+    score_t: sideOf("team1", N) === "T" ? s1 : s2,
+    score_ct: sideOf("team1", N) === "CT" ? s1 : s2,
     team1_name: cfg.teamNames[0], team2_name: cfg.teamNames[1], team1_score: s1, team2_score: s2,
     rounds: N, status: "parsed", duration_s: Math.round(lastTick / TICKRATE),
   };
@@ -283,7 +300,7 @@ const rosterC = [
 const m3 = genMatch({
   id: 3, seed: 20261130, map: "de_mirage", start1: "CT",
   teamNames: ["Team Jasur", "Team kxnzx"], rosters: [rosterA, rosterB],
-  playedAt: "2026-11-30T19:42:00Z", uploadedAt: "2026-11-30T21:05:13Z",
+  playedAt: null, uploadedAt: "2026-11-30T21:05:13Z",
   winners: [1, 1, 2, 1, 2, 1, 1, 2, 2, 1, 1, 2, /* half */ 2, 1, 1, 2, 1, 2, 1, 1, 2, 1],
   specials: {
     7: { reason: "t_killed", script: ["kxnzx", "Shoxa", "Dilik", "Aziz7", "R0ma"].map((v) => ({ k: "Jasur", v })) },
@@ -301,7 +318,7 @@ const m3 = genMatch({
 const m2 = genMatch({
   id: 2, seed: 777, map: "de_ancient", start1: "T",
   teamNames: ["Team Jasur", "Team zver"], rosters: [rosterA, rosterC],
-  playedAt: "2026-11-28T18:10:00Z", uploadedAt: "2026-11-28T20:31:40Z",
+  playedAt: null, uploadedAt: "2026-11-28T20:31:40Z",
   winners: [2, 2, 1, 1, 2, 1, 2, 2, 1, 1, 2, 1, /* half */ 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 2, 1, /* OT */ 1, 2, 1, 1, 1],
   specials: {},
 });

@@ -1,5 +1,14 @@
 import type { Highlight } from "../api/types";
 import { kindLabel } from "../lib/format";
+
+/** Hide details that only repeat the badge (backend sends "3k"/"4k"/"ace" for multi-kills). */
+function describe(h: Highlight): string | null {
+  const d = h.detail?.trim();
+  if (!d || d.toLowerCase() === h.kind.toLowerCase()) return null;
+  const alive = /^(\d+) T alive$/i.exec(d);
+  if (alive) return `${alive[1]} T tirik`;
+  return d;
+}
 import { CameraIcon } from "./Icons";
 
 export function Highlights({ items, activeId, onPick }: {
@@ -25,7 +34,7 @@ export function Highlights({ items, activeId, onPick }: {
               <span className="hl-player ellipsis">{h.player_name}</span>
               <span className="hl-sub muted">
                 Raund {h.round}
-                {h.detail ? ` · ${h.detail}` : ""}
+                {describe(h) ? ` · ${describe(h)}` : ""}
                 {h.kind !== "3k" && h.kind !== "4k" && h.kind !== "ace" && h.kills > 0 ? ` · ${h.kills} kill` : ""}
               </span>
             </span>

@@ -2,11 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { getKills } from "../api/client";
 import type { Kill, MatchDetail, Round } from "../api/types";
 import { formatClock, reasonLabel, teamName, teamSideInRound, weaponLabel } from "../lib/format";
-import { HeadshotIcon, ReasonIcon } from "./Icons";
+import { GlobeIcon, HeadshotIcon, ReasonIcon } from "./Icons";
 import { ErrorState, Loading } from "./States";
 
-function Markers({ k }: { k: Kill }) {
+type KillKind = "kill" | "world" | "suicide" | "teamkill";
+
+export function killKind(k: Kill): KillKind {
+  if (!k.attacker_steamid) return "world";
+  if (k.attacker_steamid === k.victim_steamid) return "suicide";
+  if (k.attacker_team && k.attacker_team === k.victim_team) return "teamkill";
+  return "kill";
+}
+
+function Markers({ k, kind }: { k: Kill; kind: KillKind }) {
   const tags: [string, string, string][] = [];
+  if (kind === "teamkill") tags.push(["tk", "TK", "O'z jamoadoshini o'ldirdi"]);
   if (k.noscope) tags.push(["noscope", "NS", "No-scope"]);
   if (k.wallbang) tags.push(["wallbang", "WB", "Devor orqali (wallbang)"]);
   if (k.through_smoke) tags.push(["smoke", "SMK", "Tutun orqali"]);
@@ -38,7 +48,10 @@ export function KillFeed({ match, round, focusSteamid, onStep }: {
     queryKey: ["kills", match.id, round.number],
     queryFn: ({ signal }) => getKills(match.id, round.number, signal),
   });
-  const side = (t: Kill["attacker_team"]) => (teamSideInRound(round, t) === "CT" ? "ct" : "t");
+  const sideCls = (t: Kill["attacker_team"]) => {
+    const sd = teamSideInRound(round, t);
+    return sd ? `side-text-${sd === "CT" ? "ct" : "t"}` : "side-text-none";
+  };
   const maxRound = match.rounds.length ? Math.max(...match.rounds.map((r) => r.number)) : round.number;
   const winSide = round.winner === "CT" ? "ct" : "t";
 
@@ -76,24 +89,45 @@ export function KillFeed({ match, round, focusSteamid, onStep }: {
           {[...q.data]
             .sort((a, b) => a.tick - b.tick)
             .map((k, i) => {
-              const focus = focusSteamid != null && (k.attacker_steamid === focusSteamid);
+              const kind = killKind(k);
+              const focus = focusSteamid != null && k.attacker_steamid === focusSteamid;
+              const victim = <span className={`kf-player ${sideCls(k.victim_team)}`}>{k.victim_name ?? "?"}</span>;
               return (
-                <li key={`${k.tick}-${i}`} className={`kf-row${focus ? " focus" : ""}`}>
+                <li key={`${k.tick}-${i}`} className={`kf-row kf-row--${kind}${focus ? " focus" : ""}`} data-kind={kind}>
                   <span className="kf-time num">{formatClock(k.time_in_round_s)}</span>
                   <span className="kf-main">
-                    <span className={`kf-player side-text-${side(k.attacker_team)}`}>{k.attacker_name}</span>
-                    {k.assister_name && (
+                    {kind === "world" ? (
+                      <span className="kf-world" title="Dunyo (yiqilish, bomba va h.k.)">
+                        <GlobeIcon width={13} height={13} />
+                        Dunyo
+                      </span>
+                    ) : kind !== "suicide" ? (
+                      <span className={`kf-player ${sideCls(k.attacker_team)}`}>{k.attacker_name ?? "?"}</span>
+                    ) : null}
+                    {kind !== "world" && kind !== "suicide" && k.assister_name && (
                       <span className="kf-assist">
-                        + <span className={`side-text-${side(k.attacker_team)}`}>{k.assister_name}</span>
+                        + <span className={sideCls(k.attacker_team)}>{k.assister_name}</span>
                       </span>
                     )}
-                    <span className="kf-weapon">
-                      <span className="kf-arrow" aria-hidden>→</span>
-                      {weaponLabel(k.weapon)}
-                      <Markers k={k} />
-                      <span className="kf-arrow" aria-hidden>→</span>
-                    </span>
-                    <span className={`kf-player side-text-${side(k.victim_team)}`}>{k.victim_name}</span>
+                    {kind === "suicide" ? (
+                      <>
+                        {victim}
+                        <span className="kf-weapon">
+                          o'z-o'zini o'ldirdi
+                          {k.weapon && k.weapon !== "world" ? ` (${weaponLabel(k.weapon)})` : ""}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="kf-weapon">
+                          <span className="kf-arrow" aria-hidden>→</span>
+                          {weaponLabel(k.weapon)}
+                          <Markers k={k} kind={kind} />
+                          <span className="kf-arrow" aria-hidden>→</span>
+                        </span>
+                        {victim}
+                      </>
+                    )}
                   </span>
                   <span className="kf-dist num">{k.distance_m != null ? `${k.distance_m.toFixed(1)} m` : ""}</span>
                 </li>
