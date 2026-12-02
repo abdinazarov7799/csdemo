@@ -5,6 +5,7 @@ import { DEFAULT_EFFECTS, type Effects } from "../api/montage";
 
 export interface BasketItem {
   key: string; // match:tick:attacker:victim
+  kill_id?: number | null; // Kill row id (kill search); the match kill feed has none (server matches by tick)
   match_id: number;
   map: string;
   tickrate: number;

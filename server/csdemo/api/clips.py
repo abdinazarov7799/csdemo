@@ -75,7 +75,7 @@ async def request_clip(
     if effects.enemy_pov == "replay":
         raise HTTPException(400, "enemy_pov=replay needs a montage (it adds a segment); use switch")
     kills = [
-        KillRef(tick=k.tick, victim_steamid=k.victim_steamid, victim_name=k.victim_name)
+        KillRef(kill_id=k.id, tick=k.tick, victim_steamid=k.victim_steamid)  # from the DB, never the client
         for k in db.scalars(
             select(Kill).where(Kill.match_id == h.match_id, Kill.round == h.round, Kill.attacker_steamid == h.steamid,
                                Kill.tick >= h.start_tick, Kill.tick <= h.end_tick).order_by(Kill.tick)

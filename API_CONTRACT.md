@@ -88,8 +88,8 @@ Effects object (per clip/segment, all optional): `{hud: "full"|"deathnotices"|"n
 - `POST /api/montage/jobs` body `{kind: "montage"|"narezka"|"round", title?, resolution, fps, orientation, framing,
   transition: "none"|"crossfade", transition_s (0.1..2), game_volume (0..2), duck, merge_overlaps (default true),
   music: {music_id, offset_s, volume, fade_in_s, fade_out_s}|null, segments: [{match_id, steamid, start_tick, end_tick, round?, label?,
-  kills: [{tick, victim_steamid, victim_name}], effects}] (1..60)}` → 201 job. Overlapping segments of the same player/match/effects are
-  merged; `enemy_pov: "replay"` adds a victim-POV segment after each kill. 409 when a demo is not archived, 400 for players that did not play.
+  kills: [{kill_id} | {tick}], effects}] (1..60)}` → 201 job. Overlapping segments of the same player/match/effects are
+  merged; `enemy_pov: "replay"` adds a victim-POV segment after each kill. 409 when a demo is not archived, 400 for players that did not play and for kills that are not kills of the segment's match (victim data always comes from the DB; a kill without kill_id is the POV player's kill at that tick).
 - `POST /api/montage/jobs/round {match_id, round, steamid, resolution?, fps?, orientation?, framing?, effects?, music?}` → 201 job with one
   segment: freeze-time end − 2 s … round end + 3 s (capped at the next round's start).
 - Job object: `{id, kind, title, status: "recording"|"composing"|"done"|"failed", progress 0..1, note, error, requested_by, resolution,

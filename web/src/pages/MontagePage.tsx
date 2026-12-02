@@ -167,7 +167,7 @@ export function buildSegments(items: BasketItem[], pre: number, post: number): S
     end_tick: Math.round(it.tick + post * it.tickrate),
     round: it.round,
     label: `${weaponLabel(it.weapon)} → ${it.victim_name ?? "?"}`,
-    kills: [{ tick: it.tick, victim_steamid: it.victim_steamid, victim_name: it.victim_name }],
+    kills: [{ kill_id: it.kill_id ?? null, tick: it.tick }],
     effects: it.effects,
   }));
 }

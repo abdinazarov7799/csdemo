@@ -13,6 +13,7 @@ const PAGE = 50;
 export function toBasketItem(k: KillRow): Omit<BasketItem, "effects"> {
   return {
     key: killKey(k),
+    kill_id: k.id,
     match_id: k.match_id,
     map: k.map,
     tickrate: k.tickrate,
