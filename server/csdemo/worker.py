@@ -28,6 +28,9 @@ log = logging.getLogger("csdemo.worker")
 
 
 async def parse_match(ctx, match_id: int) -> None:
+    # The job timeout cancels this await, not the thread: process_match holds a
+    # per-match lock (csdemo.parse_lock) and a unique work file, so a retry can
+    # never parse the same match while the first attempt is still running.
     await asyncio.to_thread(process_match, match_id)
 
 

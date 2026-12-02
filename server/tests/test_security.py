@@ -352,3 +352,126 @@ def test_orphaned_queued_clips_are_not_requeued_forever(client):
     assert orphaned_queued_clips(now=t + timedelta(hours=7)) == []
     c = client.get(f"/api/clips/{cid}").json()
     assert c["status"] == "failed" and "re-queues" in c["error"]
+
+
+# --------------------------------------------------------------------------- low: parse retries
+
+
+def _queued_match(tmp_path) -> int:
+    from csdemo.api import main  # noqa: F401  (registers every table)
+    from csdemo.api.db import get_sessionmaker, init_db
+    from csdemo.api.models import Match
+    from csdemo.decompress import DEMO_MAGIC
+
+    init_db()
+    up = tmp_path / "data" / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+    f = up / "abc.upload"
+    f.write_bytes(DEMO_MAGIC + b"x" * 100)
+    with get_sessionmaker()() as s:
+        m = Match(status="queued", original_filename="m.dem", upload_path=str(f))
+        s.add(m)
+        s.commit()
+        return m.id
+
+
+def _blocking_parser(monkeypatch):
+    import threading
+
+    from csdemo.api import ingest
+    from tests.test_clips import two_highlight_match
+
+    entered, release, calls = threading.Event(), threading.Event(), []
+
+    def parse(path):
+        calls.append(path)
+        entered.set()
+        assert release.wait(30)
+        return two_highlight_match()
+
+    monkeypatch.setattr(ingest, "parse_demo", parse)
+    return entered, release, calls
+
+
+def test_parse_retry_does_not_run_while_the_first_attempt_still_parses(app_env, monkeypatch):
+    """arq's timeout cancels the await, not the thread: a retry must not parse the same match concurrently."""
+    import re
+    import threading
+
+    from csdemo import parse_lock
+    from csdemo.api.db import get_sessionmaker
+    from csdemo.api.ingest import process_match
+    from csdemo.api.models import Match
+
+    mid = _queued_match(app_env)
+    entered, release, calls = _blocking_parser(monkeypatch)
+    monkeypatch.setattr(parse_lock, "WAIT_S", 0.5)
+    first = threading.Thread(target=process_match, args=(mid,))
+    first.start()
+    assert entered.wait(10)
+    process_match(mid)  # the "retry" while the first attempt is stuck in the parser thread
+    assert len(calls) == 1
+    release.set()
+    first.join(30)
+    with get_sessionmaker()() as s:
+        assert s.get(Match, mid).status == "parsed"
+    # each attempt has its own work file
+    assert re.search(r"\.upload\.[0-9a-f]{12}\.work\.dem$", calls[0])
+
+
+@pytest.fixture
+def redis_url(tmp_path):
+    import shutil
+    import socket
+    import subprocess
+    import time
+
+    if not shutil.which("redis-server"):
+        pytest.skip("redis-server not installed")
+    port = 6409
+    proc = subprocess.Popen(["redis-server", "--port", str(port), "--save", "", "--appendonly", "no",
+                             "--dir", str(tmp_path)], stdout=subprocess.DEVNULL)  # fmt: skip
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    yield f"redis://127.0.0.1:{port}/0"
+    proc.terminate()
+    proc.wait(10)
+
+
+def test_parse_lock_is_shared_through_redis_and_kept_alive(app_env, monkeypatch, redis_url):
+    import threading
+    import time
+
+    import redis
+
+    from csdemo import parse_lock
+    from csdemo.api.ingest import process_match
+
+    monkeypatch.setenv("CSDEMO_REDIS_URL", redis_url)
+    _clear_caches()
+    mid = _queued_match(app_env)
+    r = redis.Redis.from_url(redis_url)
+    other_worker = r.lock(f"csdemo:parse_lock:{mid}", timeout=30, thread_local=False)
+    assert other_worker.acquire(blocking=False)
+    entered, release, calls = _blocking_parser(monkeypatch)
+    release.set()
+    monkeypatch.setattr(parse_lock, "WAIT_S", 0.5)
+    process_match(mid)  # another process holds the lock: no parse here
+    assert calls == []
+    other_worker.release()
+
+    # the holder's heartbeat keeps a short TTL alive for as long as the parse runs
+    monkeypatch.setattr(parse_lock, "LOCK_TTL_S", 1)
+    entered, release, calls = _blocking_parser(monkeypatch)
+    t = threading.Thread(target=process_match, args=(mid,))
+    t.start()
+    assert entered.wait(10)
+    time.sleep(2.5)
+    assert r.exists(f"csdemo:parse_lock:{mid}")
+    release.set()
+    t.join(30)
+    assert len(calls) == 1 and not r.exists(f"csdemo:parse_lock:{mid}")

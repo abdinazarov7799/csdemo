@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import traceback
+import uuid
 from pathlib import Path
 
 from sqlalchemy import delete
@@ -147,6 +148,19 @@ def _unlink(path: Path | None) -> None:
 
 def process_match(match_id: int) -> None:
     """Decompress, parse and store; the upload is always deleted (archived copy kept on success)."""
+    from csdemo.parse_lock import ParseLock
+
+    lock = ParseLock(match_id)
+    if not lock.acquire():
+        # A previous attempt (e.g. one whose arq job timed out: the thread keeps
+        # running) is still parsing this match; it sets the final status itself.
+        log.warning("match %s is already being parsed by another attempt; not parsing it twice", match_id)
+        return
+    with lock:
+        _process_match_locked(match_id)
+
+
+def _process_match_locked(match_id: int) -> None:
     settings = get_settings()
     Session = get_sessionmaker()
     with Session() as s:
@@ -157,7 +171,8 @@ def process_match(match_id: int) -> None:
         match.status = "parsing"
         s.commit()
 
-    work = upload.with_name(f"{upload.name}.work.dem")
+    # unique per attempt: never share a work file with another (stale) attempt
+    work = upload.with_name(f"{upload.name}.{uuid.uuid4().hex[:12]}.work.dem")
     ok = False
     try:
         decompress_to(upload, work, max_bytes=settings.max_demo_mb * 1024 * 1024)
