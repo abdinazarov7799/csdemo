@@ -1,0 +1,256 @@
+/* Phase 2: clip dialog, clips gallery, login. Uses the tokens from styles.css. */
+.small {
+  font-size: 12px;
+}
+.error-text {
+  color: var(--bad);
+}
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* dialog */
+.dialog {
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  padding: 0;
+  width: min(520px, calc(100vw - 32px));
+}
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  margin: 0;
+}
+.dialog-title {
+  font-size: 18px;
+}
+.dialog-body p {
+  margin: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dialog-video {
+  width: 100%;
+  max-height: 50vh;
+  border-radius: 8px;
+  background: #000;
+}
+.opt-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.opt-group legend {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-2);
+  background: var(--panel-2);
+  cursor: pointer;
+  font-weight: 600;
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.chip.on {
+  border-color: var(--accent);
+  color: var(--accent-2);
+  background: rgba(240, 169, 46, 0.12);
+}
+.chip:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* progress */
+.clip-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.clip-progress-row {
+  display: flex;
+  justify-content: space-between;
+}
+.clip-status {
+  font-weight: 650;
+}
+.clip-status-done .clip-status {
+  color: var(--good);
+}
+.clip-status-failed .clip-status {
+  color: var(--bad);
+}
+.bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s;
+}
+.bar-indeterminate {
+  width: 30%;
+  animation: bar-slide 1.2s ease-in-out infinite;
+}
+@keyframes bar-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* gallery */
+.clip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+.clip-card {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.clip-media {
+  aspect-ratio: 16 / 9;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.clip-media.vertical video {
+  height: 100%;
+  width: auto;
+}
+.clip-media video {
+  width: 100%;
+  height: 100%;
+}
+.clip-placeholder {
+  width: 100%;
+  padding: 24px;
+}
+.clip-meta {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.clip-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.clip-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.btn.danger:hover:not(:disabled) {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+/* telegram */
+.tg-box p {
+  margin: 0;
+}
+.tg-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.code-big {
+  font: 700 16px/1 var(--mono);
+  background: var(--panel-3);
+  border-radius: 6px;
+  padding: 8px 12px;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
+/* login / user */
+.user-menu {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mock-badge + .user-menu {
+  margin-left: 8px;
+}
+.login-page {
+  align-items: center;
+  padding-top: 8vh;
+}
+.login-box {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+  padding: 28px;
+}
+.login-box p {
+  margin: 0;
+}
+.steam-btn {
+  height: 44px;
+  font-size: 15px;
+}
+
+/* the top bar now has more than one link */
+.topbar nav {
+  display: flex;
+  gap: 20px;
+}
+@media (max-width: 560px) {
+  .user-steamid {
+    display: none;
+  }
+}

@@ -11,10 +11,15 @@ function describe(h: Highlight): string | null {
 }
 import { CameraIcon } from "./Icons";
 
-export function Highlights({ items, activeId, onPick }: {
+export function Highlights({ items, activeId, onPick, onRecord, recordDisabledReason, clipStatus }: {
   items: Highlight[];
   activeId: number | null;
   onPick: (h: Highlight) => void;
+  /** Phase 2: opens the clip dialog. Without it the button stays disabled. */
+  onRecord?: (h: Highlight) => void;
+  recordDisabledReason?: string | null;
+  /** Short status of the latest clip per highlight id (e.g. "Tayyor", "45%"). */
+  clipStatus?: Record<number, string>;
 }) {
   if (items.length === 0) {
     return (
@@ -39,11 +44,17 @@ export function Highlights({ items, activeId, onPick }: {
               </span>
             </span>
           </button>
-          <span className="tooltip-host" data-tooltip="2-bosqichda" title="2-bosqichda">
-            <button type="button" className="btn btn-sm btn-ghost" disabled aria-disabled="true">
-              <CameraIcon width={13} height={13} /> Klip yozish
+          {onRecord && !recordDisabledReason ? (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => onRecord(h)} title="Videoga yozish">
+              <CameraIcon width={13} height={13} /> {clipStatus?.[h.id] ?? "Klip yozish"}
             </button>
-          </span>
+          ) : (
+            <span className="tooltip-host" data-tooltip={recordDisabledReason || "2-bosqichda"} title={recordDisabledReason || "2-bosqichda"}>
+              <button type="button" className="btn btn-sm btn-ghost" disabled aria-disabled="true">
+                <CameraIcon width={13} height={13} /> Klip yozish
+              </button>
+            </span>
+          )}
         </li>
       ))}
     </ul>
