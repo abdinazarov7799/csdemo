@@ -61,10 +61,6 @@ class Clip(Base):
     error: Mapped[str | None] = mapped_column(Text)
     recorder_id: Mapped[str | None] = mapped_column(String(64))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
-    # Times housekeeping re-enqueued it while queued (lost video job); capped.
-    requeues: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # Visible to the other allowlisted users (the friends feed); default private.
-    shared: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     file_name: Mapped[str | None] = mapped_column(String(255))  # relative to the clip dir
     file_size: Mapped[int | None] = mapped_column(BigInteger)
@@ -79,6 +75,11 @@ class Clip(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notify_error: Mapped[str | None] = mapped_column(Text)
+    # Added by migration 0002 (kept last: same column order as the migration).
+    # Visible to the other allowlisted users (the friends feed); default private.
+    shared: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Times housekeeping re-enqueued it while queued (lost video job); capped.
+    requeues: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class TelegramLink(Base):

@@ -153,7 +153,7 @@ def test_pg_fresh_upgrade_equals_create_all(pg_schemas):
     e.dispose()
     migrated, created = _pg_schema_snapshot(migrated_url), _pg_schema_snapshot(created_url)
     assert created.keys() == migrated.keys()
-    assert len(created) == 19
+    assert len(created) == 20  # 19 baseline tables + session_versions (0002)
     for t in migrated:
         assert created[t] == migrated[t], t
 
