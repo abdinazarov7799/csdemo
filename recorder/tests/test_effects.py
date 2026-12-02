@@ -168,9 +168,10 @@ def test_victim_pov_switch_is_scheduled_inside_the_clip():
     assert [m for m in parse_markers("\n".join(game.log)) if "pov" in m] == ["csdemo_rec_c1_pov0", "csdemo_rec_c1_pov0b"]
 
 
-def test_pov_switch_without_slot_spectates_by_name():
+def test_pov_switch_without_slot_is_skipped_never_by_name():
     p = plan(spec(e=ClipEffects(pov_switches=(PovSwitch(5300, 5400, "9", None, 'Vi"ct;im'),))))
-    assert p.files["csdemo_rec_c1_pov0"].splitlines()[1] == 'spec_player "Victim"'
+    assert "csdemo_rec_c1_pov0" not in p.files
+    assert "Vi" not in "\n".join(p.files.values()) and "exec csdemo_rec_c1_pov0" not in p.files[GO]
 
 
 # --------------------------------------------------------------------------- slow-motion timing

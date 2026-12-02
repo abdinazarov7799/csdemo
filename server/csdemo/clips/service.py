@@ -114,7 +114,7 @@ def prepare_clips(match_id: int) -> list[int]:
                 continue
             c.spec_slot = slots.get((c.start_tick, c.steamid))
             if c.spec_slot is None:
-                c.note = "player slot not found; the recorder will spectate by name"
+                c.note = "player slot not found; the clip is recorded without switching to the player (names are never used)"
             c.prepared = True
             ready.append(c.id)
         from csdemo.montage.service import apply_extra_slots

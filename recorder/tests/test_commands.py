@@ -168,8 +168,9 @@ def test_plan_sequence_matches_cs_demo_manager():
     assert end1[0] == "mirv_streams record end" and end1[1] == "mirv_cmd clear"
     assert f'mirv_cmd addAtTick 9000 "exec csdemo_rec_c2_start"' in end1
     assert end1[-1] == f"demo_gototick {9000 - 64 - 1}"
-    # unresolved slot -> spectate by name (quotes stripped)
-    assert f["csdemo_rec_c2_start"].splitlines()[3] == 'spec_player "Keny"'
+    # unresolved slot -> no spec_player at all (never by name: console injection)
+    assert not any(line.startswith("spec_player") for line in f["csdemo_rec_c2_start"].splitlines())
+    assert "Ke" not in "\n".join(f.values())
     # CSDM closes the game 64 ticks after the last sequence
     end2 = f["csdemo_rec_c2_end"].splitlines()
     assert end2 == ["mirv_streams record end", "mirv_cmd clear", f'mirv_cmd addAtTick {9500 + 64} "exec {QUIT}"']

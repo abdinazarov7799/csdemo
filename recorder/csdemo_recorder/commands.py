@@ -19,12 +19,15 @@ How it works (details and sources in recorder/DESIGN.md):
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 from .effects import hud_commands, rec_fps, setup_commands
 from .models import Batch, ClipSpec
+
+log = logging.getLogger("csdemo_recorder.commands")
 
 PREFIX = "csdemo_rec_"
 BOOT = f"{PREFIX}boot"
@@ -106,6 +109,7 @@ def ffmpeg_template_parts(ffmpeg_exe: str | Path, out_file: str | Path, enc: lis
     for p in parts:
         if '"' in p:
             raise ValueError(f"double quotes are not allowed in console arguments: {p!r}")
+        cfg_value(p.replace("{QUOTE}", ""), "ffmpeg setting", max_len=1000)
     return parts
 
 
@@ -213,14 +217,100 @@ def clip_ticks(c: ClipSpec, tickrate: int, lead_s: float) -> ClipTicks:
     )
 
 
-def spec_command(c: ClipSpec, slot: int | None = None, name: str | None = None) -> str:
-    if slot is None and name is None:
-        slot, name = c.spec_slot, c.player_name
-    if slot:
-        return f"spec_player {int(slot)}"
-    # Fallback when the slot could not be resolved: by name (less reliable).
-    name = (name or "").replace('"', "").replace(";", "")
-    return f'spec_player "{name}"'
+# --------------------------------------------------------------------------- cfg safety
+#
+# Every cfg line is executed by the CS2 console (with HLAE's mirv_* commands, which
+# can start processes through ffmpegEx settings). Text that is not ours (player
+# names come from demo files and from API clients) must never reach a cfg line:
+# players are spectated by slot only. As defence in depth, values that do go into
+# a line pass a strict check, and every generated line must match an allowlist.
+
+MAX_CFG_VALUE = 240
+_UNSAFE_CHARS = re.compile(r'[\x00-\x1f\x7f";\\]')
+
+
+def cfg_safe(value: str, *, max_len: int = MAX_CFG_VALUE) -> str:
+    """Strip everything that could end or split a console command (control chars incl.
+    CR/LF, quotes, semicolons, backslashes) and cap the length."""
+    return _UNSAFE_CHARS.sub("", str(value))[:max_len]
+
+
+def cfg_value(value: str, what: str, *, max_len: int = MAX_CFG_VALUE) -> str:
+    """Like :func:`cfg_safe` but refuses instead of silently changing the value (paths)."""
+    v = str(value)
+    if v != cfg_safe(v, max_len=max_len):
+        raise ValueError(f"{what} contains characters that are not allowed in a console command or is too long: {v!r}")
+    return v
+
+
+# What the plan builder emits; anything else in a cfg means a bug or an injection.
+_EXEC = r"exec csdemo_rec_[A-Za-z0-9_]+"
+ALLOWED_LINES = [re.compile(p) for p in (
+    r"spec_player [0-9]{1,3}",
+    r"spec_mode [0-9]",
+    r"spec_show_xray [01]",
+    r"demo_gototick [0-9]+",
+    r'mirv_cmd addAtTick [0-9]+ "' + _EXEC + '"',
+    r"mirv_cmd clear",
+    r"mirv_deathmsg clear",
+    r"mirv_deathmsg localPlayer (default|x[0-9]{1,20})",
+    r"mirv_streams record (start|end)",
+    r"mirv_streams record (fps|startMovieWav|screen enabled) [0-9]+",
+    r"mirv_streams record screen settings csdemo_c[0-9]+",
+    r'mirv_streams record name "[^"]*"',
+    r'mirv_streams settings add ffmpegEx csdemo_c[0-9]+ ""',
+    r'mirv_streams settings edit csdemo_c[0-9]+ options\+? "[^"]*"',
+    r"sv_cheats 1",
+    r"volume [0-9.]+",
+    r"engine_no_focus_sleep 0",
+    r"snd_mute_losefocus 0",
+    r"cl_hud_telemetry_[a-z_]+ 0",
+    r"cl_trueview_show_status 0",
+    r"r_show_build_info 0",
+    r"tv_listen_voice_indices(_h)? -?[0-9]+",
+    r"voice_enable [01]",
+    r"cl_drawhud [01]",
+    r"cl_draw_only_deathnotices [01]",
+    r"demoui",
+    r"quit",
+    _EXEC,
+)]  # fmt: skip
+
+
+def check_cfg_files(files: dict[str, str]) -> None:
+    """Final guard: every cfg line is one of the commands the builder emits, with no
+    command separator or control character anywhere. Raises ValueError otherwise."""
+    for name, body in files.items():
+        if not re.fullmatch(r"csdemo_rec_[A-Za-z0-9_]+", name):
+            raise ValueError(f"unexpected cfg name {name!r}")
+        for line in body.split("\n"):
+            if not line:
+                continue
+            if re.search(r"[\x00-\x1f\x7f;]", line) or len(line) > 1000:
+                raise ValueError(f"cfg {name}: forbidden character in {line!r}")
+            if not any(p.fullmatch(line) for p in ALLOWED_LINES):
+                raise ValueError(f"cfg {name}: command not allowed: {line!r}")
+
+
+def spec_command(c: ClipSpec, slot: int | None = None) -> str | None:
+    """``spec_player <slot>``, or None when no slot is known.
+
+    Spectating by name is never done: the name would be console input taken from
+    the demo or from an API client (command injection into the CS2/HLAE console).
+    """
+    slot = c.spec_slot if slot is None else slot
+    try:
+        slot = int(slot) if slot is not None else 0
+    except (TypeError, ValueError):
+        slot = 0
+    if not 0 < slot < 1000:
+        return None
+    return f"spec_player {slot}"
+
+
+def _spec_lines(c: ClipSpec, slot: int | None = None) -> list[str]:
+    cmd = spec_command(c, slot)
+    return [cmd] if cmd else []
 
 
 def pov_switches(c: ClipSpec, t: ClipTicks) -> list:
@@ -228,7 +318,11 @@ def pov_switches(c: ClipSpec, t: ClipTicks) -> list:
     out, last = [], t.start
     for sw in c.effects.pov_switches if c.effects else ():
         a, b = max(sw.from_tick, t.start + 1, last + 1), min(sw.to_tick, t.end - 1)
-        if b - a < 2 or (not sw.slot and not sw.name):
+        if b - a < 2:
+            continue
+        if spec_command(c, sw.slot or 0) is None:
+            log.warning("clip %s: victim POV switch at tick %s skipped (no player slot for %s)",
+                        c.id, sw.from_tick, cfg_safe(sw.steamid, max_len=20))  # fmt: skip
             continue
         out.append(type(sw)(a, b, sw.steamid, sw.slot, sw.name))
         last = b
@@ -255,7 +349,10 @@ def build_plan(
     settings: list[str] = []
     for c in clips:
         t = ticks[c.id] = clip_ticks(c, batch.tickrate, opts.setup_lead_s)
-        take_dir = f"{slash(work_dir)}/c{c.id}"
+        if spec_command(c) is None:
+            log.warning("clip %s: no player slot was resolved; recording without spec_player "
+                        "(never by name)", c.id)  # fmt: skip
+        take_dir = cfg_value(f"{slash(work_dir)}/c{int(c.id)}", "work dir")
         out = outputs[c.id] = f"{take_dir}/video.mp4"
         name = f"csdemo_c{c.id}"
         e = c.effects
@@ -272,10 +369,10 @@ def build_plan(
                 *(hud_commands(opts.hud) if e is None else fx),
                 # CSDM: spec_mode 1 must come before spec_player
                 "spec_mode 1",
-                spec_command(c),
+                *_spec_lines(c),
             ]
         )
-        files[plan.stage(c.id, "spec")] = "\n".join(["spec_mode 1", spec_command(c)])
+        files[plan.stage(c.id, "spec")] = "\n".join(["spec_mode 1", *_spec_lines(c)])
         # The start stage is self-sufficient (output, settings, camera): if a seek
         # lands a few ticks late and skips the setup stage, the clip is still right.
         files[plan.stage(c.id, "start")] = "\n".join(
@@ -285,7 +382,7 @@ def build_plan(
                 f"mirv_streams record startMovieWav {1 if opts.record_audio else 0}",
                 # slow motion: more frames per game second (HLAE fixed frame time = 1/fps)
                 *([] if e is None else [f"mirv_streams record fps {rec_fps(batch.fps, e)}", *fx]),
-                spec_command(c),
+                *_spec_lines(c),
                 "mirv_streams record start",
             ]
         )
@@ -293,8 +390,8 @@ def build_plan(
             files[f"{PREFIX}p_{p}"] = ""
         # Victim POV (or any other player) for part of the clip, then back.
         for k, sw in enumerate(pov_switches(c, t)):
-            files[plan.stage(c.id, f"pov{k}")] = "\n".join(["spec_mode 1", spec_command(c, sw.slot, sw.name)])
-            files[plan.stage(c.id, f"pov{k}b")] = "\n".join(["spec_mode 1", spec_command(c)])
+            files[plan.stage(c.id, f"pov{k}")] = "\n".join(["spec_mode 1", *_spec_lines(c, sw.slot)])
+            files[plan.stage(c.id, f"pov{k}b")] = "\n".join(["spec_mode 1", *_spec_lines(c)])
 
     def schedule(c: ClipSpec) -> list[str]:
         t = ticks[c.id]
@@ -351,6 +448,7 @@ def build_plan(
     # Runs at launch (+exec), before the demo has loaded: only schedule the start.
     files[BOOT] = "\n".join(["mirv_cmd clear", f'mirv_cmd addAtTick {MIN_TICK} "exec {GO}"'])
     files[QUIT] = "quit"
+    check_cfg_files(files)
     return plan
 
 
