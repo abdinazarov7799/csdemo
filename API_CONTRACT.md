@@ -89,6 +89,9 @@ Clip object: `{id, match_id, map, highlight_id, round, kind, detail, steamid, pl
 - `GET /api/clips?match_id=&mine=true&status=&limit=` → `[clip]` (newest first)
 - `GET /api/clips/{id}` → clip; `GET /api/clips/{id}/file[?download=1]` → `video/mp4` with Range support (206)
 - `DELETE /api/clips/{id}` → `{ok:true}` (requester or admin; 409 while recording)
+- Privacy: clip lists/details/files (also `clip-info`) show only the user's own clips, clips marked `shared`, and results of shared
+  montage jobs; the admin sees all. Others' private clips answer 404. `PATCH /api/clips/{id} {shared}` (requester or admin) → clip;
+  clips carry `shared` (default false). Requesting the same highlight with the same options is deduplicated per requester only.
 - Auth: `GET /api/auth/steam?next=/path` (→ Steam OpenID), `GET /api/auth/steam/callback`, `GET /api/auth/me` →
   `{authenticated, steamid, is_admin, auth_disabled}`, `POST /api/auth/logout`. Every other `/api/*` route except
   `/api/health` answers 401 without a session cookie (unless `CSDEMO_AUTH_DISABLED=true`).
@@ -121,17 +124,18 @@ Effects object (per clip/segment, all optional): `{hud: "full"|"deathnotices"|"n
 - `POST /api/montage/jobs` body `{kind: "montage"|"narezka"|"round", title?, resolution, fps, orientation, framing,
   transition: "none"|"crossfade", transition_s (0.1..2), game_volume (0..2), duck, merge_overlaps (default true),
   music: {music_id, offset_s, volume, fade_in_s, fade_out_s}|null, segments: [{match_id, steamid, start_tick, end_tick, round?, label?,
-  kills: [{tick, victim_steamid, victim_name}], effects}] (1..60)}` → 201 job. Overlapping segments of the same player/match/effects are
-  merged; `enemy_pov: "replay"` adds a victim-POV segment after each kill. 409 when a demo is not archived, 400 for players that did not play.
+  kills: [{kill_id} | {tick}], effects}] (1..60)}` → 201 job. Overlapping segments of the same player/match/effects are
+  merged; `enemy_pov: "replay"` adds a victim-POV segment after each kill. 409 when a demo is not archived, 400 for players that did not play and for kills that are not kills of the segment's match (victim data always comes from the DB; a kill without kill_id is the POV player's kill at that tick).
 - `POST /api/montage/jobs/round {match_id, round, steamid, resolution?, fps?, orientation?, framing?, effects?, music?}` → 201 job with one
   segment: freeze-time end − 2 s … round end + 3 s (capped at the next round's start).
 - Job object: `{id, kind, title, status: "recording"|"composing"|"done"|"failed", progress 0..1, note, error, requested_by, resolution,
   fps, orientation, options, shared, segments_total, segments_done, segments_failed, duration_s, output_clip: clip|null, created_at,
   updated_at, finished_at, segments?: [{id, position, match_id, map, round, steamid, player_name, start_tick, end_tick, label, clip_id,
-  status, progress, error, duration_s}]}`. `GET /api/montage/jobs[?mine=true]` (without segments), `GET /api/montage/jobs/{id}`.
+  status, progress, error, duration_s}]}`. `GET /api/montage/jobs[?mine=true]` (without segments), `GET /api/montage/jobs/{id}` (own + shared jobs; admin: all; else 404).
 - `POST /api/montage/jobs/{id}/recompose {transition?, transition_s?, game_volume?, duck?, music?, remove_music?}` → compose again
   from the recorded segments (409 while running). `PATCH /api/montage/jobs/{id} {shared?, title?}`. `DELETE /api/montage/jobs/{id}`
   deletes the job and its segment recordings; the result clip stays in the gallery.
-- `GET /api/montage/feed` → `[{job_id, title, kind, requested_by, finished_at, clip}]` (results marked shared).
+- `GET /api/montage/feed` → `[{job_id, title, kind, requested_by, finished_at, clip}]` (results marked shared: montage jobs, and
+  highlight clips with `job_id: null`).
 - Recorder claim: each clip carries `options` (effects + `framing`, `killfeed_overlay`, `kill_ticks`, `pov_switches:[{from_tick, to_tick,
-  steamid, name, slot}]`) or `null` (phase-2 behaviour). The result of a job is a normal clip (Telegram via `notify_clip`).
+  steamid, slot}]`) or `null` (phase-2 behaviour). The recorder spectates by slot only, never by name; a switch without a slot is skipped. The result of a job is a normal clip (Telegram via `notify_clip`).

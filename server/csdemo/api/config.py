@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     clip_batch_delay_s: float = 5.0
     # A clip that reports no progress for this long is marked failed.
     clip_stale_minutes: int = 120
+    # A clip still queued after this many days fails (e.g. the recorder PC was
+    # off), so that its demo archive is not held forever.
+    clip_queue_max_days: float = 7
 
     # --- phase 2: demo archive (needed by the recorder) ----------------------
     # Parsed demos are kept zstd-compressed here for this many days so that
@@ -52,9 +55,10 @@ class Settings(BaseSettings):
     admin_steamid: str = ""
     session_secret: str = ""
     session_days: int = 30
-    cookie_secure: bool = False  # set true behind HTTPS (Cloudflare Tunnel)
+    cookie_secure: bool = False  # forces Secure; it is automatic when public_url is https
     # Public base URL used for the Steam OpenID return_to/realm, e.g.
-    # https://csdemo.example.com. Empty = derived from the request.
+    # https://csdemo.example.com. Required when auth is enabled (startup fails
+    # without it; the Host header is never used).
     public_url: str = ""
     steam_openid_endpoint: str = "https://steamcommunity.com/openid/login"
 

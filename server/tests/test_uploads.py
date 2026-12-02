@@ -199,6 +199,7 @@ def test_cleanup_stale_uploads(client):
 def authed_client(env, monkeypatch):
     monkeypatch.setenv("CSDEMO_AUTH_DISABLED", "false")
     monkeypatch.setenv("CSDEMO_SESSION_SECRET", "s" * 32)
+    monkeypatch.setenv("CSDEMO_PUBLIC_URL", "https://cs.example.com")  # required when login is enabled
     monkeypatch.setenv("CSDEMO_ADMIN_STEAMID", "76561198000000001")
     _clear()
     from csdemo.api import main

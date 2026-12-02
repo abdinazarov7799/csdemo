@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from csdemo import queue
+from csdemo.archive import lock_archive
 from csdemo.clips.service import archive_of, clip_dict, clip_file_path, iso, prepare_clips
 
 from .auth import User, current_user
@@ -20,6 +21,7 @@ from .db import get_db
 from .models import Highlight, Kill, Match
 from .models_clips import CLIP_ACTIVE, Clip
 from .models_montage import SEGMENT_KIND, ClipOption
+from .visibility import can_edit, can_see_clip, clip_filter
 from csdemo.montage.schemas import Effects, KillRef
 from csdemo.montage.service import recorder_options
 
@@ -68,14 +70,15 @@ async def request_clip(
     match = db.get(Match, h.match_id)
     if match is None or match.status != "parsed":
         raise HTTPException(409, "match is not parsed")
-    if archive_of(db, h.match_id) is None:
+    # row lock until commit: the retention cleanup cannot delete the demo between this check and the insert
+    if lock_archive(db, h.match_id) is None:
         raise HTTPException(409, "the demo of this match is not archived any more, clips cannot be recorded")
 
     effects = body.effects or Effects()
     if effects.enemy_pov == "replay":
         raise HTTPException(400, "enemy_pov=replay needs a montage (it adds a segment); use switch")
     kills = [
-        KillRef(tick=k.tick, victim_steamid=k.victim_steamid, victim_name=k.victim_name)
+        KillRef(kill_id=k.id, tick=k.tick, victim_steamid=k.victim_steamid)  # from the DB, never the client
         for k in db.scalars(
             select(Kill).where(Kill.match_id == h.match_id, Kill.round == h.round, Kill.attacker_steamid == h.steamid,
                                Kill.tick >= h.start_tick, Kill.tick <= h.end_tick).order_by(Kill.tick)
@@ -87,6 +90,8 @@ async def request_clip(
         select(Clip)
         .where(
             Clip.highlight_id == h.id,
+            # dedupe within the same owner only: every requester owns (and may delete) their own row
+            Clip.requested_by == user.steamid if user.steamid else Clip.requested_by.is_(None),
             Clip.resolution == body.resolution,
             Clip.fps == body.fps,
             Clip.orientation == body.orientation,
@@ -130,14 +135,15 @@ async def request_clip(
 
 
 @router.get("/matches/{match_id}/clip-info")
-def match_clip_info(match_id: int, db: Session = Depends(get_db)) -> dict:
+def match_clip_info(match_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
     """Whether clips can be recorded for this match, plus its clips (for the match page)."""
     if db.get(Match, match_id) is None:
         raise HTTPException(404, "match not found")
     a = archive_of(db, match_id)
-    clips = db.scalars(
-        select(Clip).where(Clip.match_id == match_id, Clip.kind != SEGMENT_KIND).order_by(Clip.id.desc())
-    ).all()
+    q = select(Clip).where(Clip.match_id == match_id, Clip.kind != SEGMENT_KIND)
+    if (f := clip_filter(user)) is not None:
+        q = q.where(f)
+    clips = db.scalars(q.order_by(Clip.id.desc())).all()
     return {
         "demo_available": a is not None,
         "demo_expires_at": iso(a.expires_at) if a is not None else None,
@@ -157,6 +163,8 @@ def list_clips(
     user: User = Depends(current_user),
 ) -> list[dict]:
     q = select(Clip).where(Clip.kind != SEGMENT_KIND)  # montage segments are internal
+    if (f := clip_filter(user)) is not None:  # own + shared; the admin sees all
+        q = q.where(f)
     if kind:
         q = q.where(Clip.kind == kind)
     if match_id is not None:
@@ -169,22 +177,38 @@ def list_clips(
     return _with_map(db, list(rows))
 
 
-def _get_clip(db: Session, clip_id: int) -> Clip:
+def _get_clip(db: Session, clip_id: int, user: User) -> Clip:
     c = db.get(Clip, clip_id)
-    if c is None:
-        raise HTTPException(404, "clip not found")
+    if c is None or not can_see_clip(db, c, user):
+        raise HTTPException(404, "clip not found")  # 404, not 403: do not reveal other users' clips
     return c
 
 
 @router.get("/clips/{clip_id}")
-def get_clip(clip_id: int, db: Session = Depends(get_db)) -> dict:
-    c = _get_clip(db, clip_id)
+def get_clip(clip_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    c = _get_clip(db, clip_id, user)
+    return clip_dict(c, db.get(Match, c.match_id))
+
+
+class ClipPatch(BaseModel):
+    shared: bool | None = None
+
+
+@router.patch("/clips/{clip_id}")
+def patch_clip(clip_id: int, body: ClipPatch, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    """Owner/admin: show the clip to friends (Kliplar gallery, friends feed) or hide it again."""
+    c = _get_clip(db, clip_id, user)
+    if not can_edit(c.requested_by, user):
+        raise HTTPException(403, "only the requester or the admin can change this clip")
+    if body.shared is not None:
+        c.shared = body.shared
+    db.commit()
     return clip_dict(c, db.get(Match, c.match_id))
 
 
 @router.get("/clips/{clip_id}/file")
-def clip_file(clip_id: int, download: bool = False, db: Session = Depends(get_db)):
-    c = _get_clip(db, clip_id)
+def clip_file(clip_id: int, download: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    c = _get_clip(db, clip_id, user)
     path = clip_file_path(c)
     if c.status != "done" or path is None or not path.is_file():
         raise HTTPException(404, "clip file not available")
@@ -204,7 +228,7 @@ def clip_file(clip_id: int, download: bool = False, db: Session = Depends(get_db
 
 @router.delete("/clips/{clip_id}")
 def delete_clip(clip_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    c = _get_clip(db, clip_id)
+    c = _get_clip(db, clip_id, user)
     if not user.is_admin and c.requested_by != user.steamid:
         raise HTTPException(403, "only the requester or the admin can delete this clip")
     if c.status in ("recording", "encoding"):

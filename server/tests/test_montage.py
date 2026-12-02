@@ -103,6 +103,32 @@ def test_kill_search(client):
 # --------------------------------------------------------------------------- jobs
 
 
+def test_job_ignores_client_kill_metadata_and_rejects_foreign_kills(client):
+    """H1 (server side): victim names/steamids reach the recorder's console, so they come from the DB only."""
+    mid = upload(client)
+    k = client.get("/api/montage/kills", params={"steamid": "a1", "match_id": mid}).json()["kills"][0]
+    evil = {"tick": k["tick"], "victim_steamid": "76561198000000666", "victim_name": 'x"\nquit\n'}
+    seg = {"match_id": mid, "steamid": "a1", "start_tick": k["tick"] - 192, "end_tick": k["tick"] + 64,
+           "kills": [evil], "effects": {"enemy_pov": "switch"}}  # fmt: skip
+    job = client.post("/api/montage/jobs", json={"segments": [seg]}).json()
+    b = claim(client, job["segments"][0]["clip_id"])
+    o = next(c for c in b["clips"] if c["id"] == job["segments"][0]["clip_id"])["options"]
+    assert [sw["steamid"] for sw in o["pov_switches"]] == [k["victim_steamid"]]
+    assert "quit" not in str(b) and "76561198000000666" not in str(b)
+
+    # replay label comes from the DB name too
+    seg2 = {**seg, "kills": [{"kill_id": k["id"], "victim_name": "evil"}], "effects": {"enemy_pov": "replay"}}
+    job = client.post("/api/montage/jobs", json={"segments": [seg2]}).json()
+    assert job["segments"][1]["steamid"] == k["victim_steamid"] and "evil" not in job["segments"][1]["label"]
+
+    # a kill id of another match, a tick without a kill, a kill without id/tick: rejected
+    mid2 = upload(client, b"y" * 100, name="other.dem")
+    k2 = client.get("/api/montage/kills", params={"steamid": "a1", "match_id": mid2}).json()["kills"][0]
+    for bad in ({"kill_id": k2["id"]}, {"tick": k["tick"] + 1}, {"victim_name": "x"}, {"kill_id": 10**9}):
+        r = client.post("/api/montage/jobs", json={"segments": [{**seg, "kills": [bad]}]})
+        assert r.status_code == 400, (bad, r.text)
+
+
 def kill_segments(client, mid, steamid="a1", pre=3.0, post=1.0, effects=None, n=5):
     kills = client.get("/api/montage/kills", params={"steamid": steamid, "match_id": mid}).json()["kills"][:n]
     return [
@@ -137,7 +163,7 @@ def test_job_merges_overlapping_kills_and_expands_effects(client):
     k = segs[0]["kills"][0]
     assert o["slowmo"] == "kill" and o["speed"] == 0.25 and o["kill_ticks"] == [k["tick"]] and o["xray"] and o["hud"] == "none"
     assert o["framing"] == "blur" and o["highlight_kills"] is True
-    assert o["pov_switches"] == [{"from_tick": k["tick"] - 128, "to_tick": k["tick"] + 19, "steamid": "b1", "name": "b1", "slot": 3}]
+    assert o["pov_switches"] == [{"from_tick": k["tick"] - 128, "to_tick": k["tick"] + 19, "steamid": "b1", "slot": 3}]
 
     job = client.post("/api/montage/jobs", json={"merge_overlaps": False,
                                                  "segments": kill_segments(client, mid, effects={"enemy_pov": "replay"}, n=2)}).json()  # fmt: skip

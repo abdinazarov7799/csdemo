@@ -29,7 +29,15 @@ class Effects(BaseModel):
 
 
 class KillRef(BaseModel):
-    tick: int = Field(ge=0)
+    """A kill of the segment's match, picked by id (or by tick: the POV player's kill at that tick).
+
+    Victim fields sent by a client are ignored: the server replaces them with the
+    values of the Kill row (montage.service.resolve_kills). They end up in the
+    recorder's options and must never come from a client.
+    """
+
+    kill_id: int | None = None
+    tick: int | None = Field(default=None, ge=0)
     victim_steamid: str | None = Field(default=None, max_length=32)
     victim_name: str | None = Field(default=None, max_length=128)
 

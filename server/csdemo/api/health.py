@@ -36,7 +36,10 @@ def _is_admin(request: Request) -> bool:
     token = request.cookies.get(SESSION_COOKIE)
     if not token or not s.session_secret or not s.admin_steamid.strip():
         return False
-    sid = read_session(token)
+    try:
+        sid = read_session(token)  # also checks server-side revocation (DB)
+    except Exception:  # noqa: BLE001 - DB down: health must still answer, just without details
+        return False
     return sid is not None and sid == s.admin_steamid.strip()
 
 

@@ -64,9 +64,8 @@ def recorder_options(effects: Effects, *, kills: list[KillRef], tickrate: float,
             a = max(start_tick + 1, k.tick - int(SWITCH_BEFORE_S * tickrate))
             b = min(end_tick - 1, k.tick + int(SWITCH_AFTER_S * tickrate))
             if b - a > 2:
-                opts["pov_switches"].append(
-                    {"from_tick": a, "to_tick": b, "steamid": k.victim_steamid, "name": k.victim_name or "", "slot": None}
-                )
+                # no name: the recorder spectates by slot only (names are console input)
+                opts["pov_switches"].append({"from_tick": a, "to_tick": b, "steamid": k.victim_steamid, "slot": None})
     return opts
 
 
@@ -126,8 +125,35 @@ def _round_of(rounds: list[Round], tick: int) -> int:
     return best
 
 
+def resolve_kills(s: Session, segs: list[SegmentIn]) -> list[SegmentIn]:
+    """Replace every client-sent kill with the Kill row it names (H1: kill metadata reaches the recorder).
+
+    By ``kill_id`` (the kill must belong to the segment's match), else by tick:
+    the segment player's kill at that tick. Unknown kills are rejected.
+    """
+    out = []
+    for seg in segs:
+        kills: list[KillRef] = []
+        for ref in seg.kills:
+            if ref.kill_id is not None:
+                row = s.get(Kill, ref.kill_id)
+                if row is None or row.match_id != seg.match_id:
+                    raise JobError(400, f"kill {ref.kill_id} is not a kill of match {seg.match_id}")
+            elif ref.tick is not None:
+                row = s.scalars(select(Kill).where(Kill.match_id == seg.match_id, Kill.tick == ref.tick,
+                                                   Kill.attacker_steamid == seg.steamid).order_by(Kill.id)).first()  # fmt: skip
+                if row is None:
+                    raise JobError(400, f"no kill of {seg.steamid} at tick {ref.tick} in match {seg.match_id}")
+            else:
+                raise JobError(400, "a kill needs kill_id or tick")
+            kills.append(KillRef(kill_id=row.id, tick=row.tick, victim_steamid=row.victim_steamid,
+                                 victim_name=row.victim_name))  # fmt: skip
+        out.append(seg.model_copy(update={"kills": kills}))
+    return out
+
+
 def create_job(s: Session, body: JobIn, user_steamid: str | None) -> RenderJob:
-    from csdemo.clips.service import archive_of
+    from csdemo.archive import lock_archive
 
     match_ids = sorted({seg.match_id for seg in body.segments})
     matches = {m.id: m for m in s.scalars(select(Match).where(Match.id.in_(match_ids))).all()}
@@ -137,7 +163,7 @@ def create_job(s: Session, body: JobIn, user_steamid: str | None) -> RenderJob:
             raise JobError(404, f"match {mid} not found")
         if m.status != "parsed":
             raise JobError(409, f"match {mid} is not parsed")
-        if archive_of(s, mid) is None:
+        if lock_archive(s, mid) is None:  # locked until commit (retention cleanup race)
             raise JobError(409, f"the demo of match {mid} is not archived any more, it cannot be recorded")
     tickrate_of = {mid: float(matches[mid].tickrate or 64) for mid in match_ids}
     players = {
@@ -158,7 +184,7 @@ def create_job(s: Session, body: JobIn, user_steamid: str | None) -> RenderJob:
         if seg.effects.slowmo == "kill" and not seg.kills:
             raise JobError(400, "slow motion around the kill needs the kill (kills[])")
 
-    segs = list(body.segments)
+    segs = resolve_kills(s, list(body.segments))
     if body.merge_overlaps:
         segs = merge_overlaps(segs, tickrate_of)
     segs = expand_replays(segs, tickrate_of)
@@ -253,7 +279,7 @@ def round_segment(s: Session, match_id: int, round_no: int, steamid: str, effect
     if nxt is not None:
         end = min(end, nxt.start_tick)
     kills = [
-        KillRef(tick=k.tick, victim_steamid=k.victim_steamid, victim_name=k.victim_name)
+        KillRef(kill_id=k.id, tick=k.tick)
         for k in s.scalars(
             select(Kill).where(Kill.match_id == match_id, Kill.round == round_no, Kill.attacker_steamid == steamid)
             .order_by(Kill.tick)

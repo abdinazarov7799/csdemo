@@ -58,8 +58,20 @@ def expiry(days: int, now: datetime | None = None) -> datetime:
     return (now or datetime.now(timezone.utc)) + timedelta(days=days)
 
 
+# A demo whose clips were requested this recently is kept even past its expiry
+# (belt and braces next to the row lock below).
+RECENT_CLIP_GRACE = timedelta(minutes=30)
+
+
 def cleanup_expired_archives(now: datetime | None = None) -> int:
-    """Delete archived demos past their expiry (skips demos with active clips)."""
+    """Delete archived demos past their expiry (skips demos with active or very recent clips).
+
+    Race with a clip request (security review): the archive row is locked
+    (SELECT ... FOR UPDATE) while it is checked and deleted, and clip requests
+    lock the same row while they check the archive and insert the clip
+    (:func:`lock_archive`), so a clip can never be queued for a demo that is
+    being deleted.
+    """
     from sqlalchemy import select
 
     from csdemo.api.db import get_sessionmaker
@@ -68,23 +80,43 @@ def cleanup_expired_archives(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     deleted = 0
     with get_sessionmaker()() as s:
-        rows = s.scalars(select(DemoArchive).where(DemoArchive.path.is_not(None))).all()
-        for a in rows:
+        ids = s.scalars(select(DemoArchive.match_id).where(DemoArchive.path.is_not(None))).all()
+    for mid in ids:
+        with get_sessionmaker()() as s:
+            a = s.scalars(select(DemoArchive).where(DemoArchive.match_id == mid).with_for_update()).first()
+            if a is None or a.path is None:
+                continue
             exp = a.expires_at
             if exp is None or (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) > now:
                 continue
             busy = s.scalars(
-                select(Clip.id).where(Clip.match_id == a.match_id, Clip.status.in_(CLIP_ACTIVE)).limit(1)
+                select(Clip.id).where(Clip.match_id == mid, Clip.status.in_(CLIP_ACTIVE)).limit(1)
             ).first()
-            if busy is not None:
+            recent = s.scalars(
+                select(Clip.id).where(Clip.match_id == mid, Clip.created_at > now - RECENT_CLIP_GRACE).limit(1)
+            ).first()
+            if busy is not None or recent is not None:
                 continue
             try:
                 Path(a.path).unlink(missing_ok=True)
             except OSError:  # pragma: no cover
                 log.warning("could not delete archived demo %s", a.path, exc_info=True)
                 continue
-            log.info("archived demo of match %s expired, deleted %s", a.match_id, a.path)
+            log.info("archived demo of match %s expired, deleted %s", mid, a.path)
             a.path, a.deleted_at = None, now
             deleted += 1
-        s.commit()
+            s.commit()
     return deleted
+
+
+def lock_archive(s, match_id: int):
+    """Lock the archive row of ``match_id`` for the rest of the transaction and return the
+    archive if its file still exists (else None). Call before inserting clips for it."""
+    from sqlalchemy import select
+
+    from csdemo.api.models_clips import DemoArchive
+
+    a = s.scalars(select(DemoArchive).where(DemoArchive.match_id == match_id).with_for_update()).first()
+    if a is None or not a.path or not Path(a.path).exists():
+        return None
+    return a

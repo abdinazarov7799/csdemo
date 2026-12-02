@@ -12,7 +12,7 @@
   POST   /api/montage/jobs/{id}/recompose   new music/transition options, no new recording
   PATCH  /api/montage/jobs/{id}             {shared}
   DELETE /api/montage/jobs/{id}             the job and its segment recordings (the result clip stays)
-  GET    /api/montage/feed                  shared results of allowlisted users (friends feed)
+  GET    /api/montage/feed                  shared results (jobs and highlight clips) of allowlisted users (friends feed)
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ from .db import get_db
 from .models import Kill, Match
 from .models_clips import Clip, DemoArchive
 from .models_montage import MusicTrack, RenderJob
+from .visibility import can_see_job, job_filter
 
 log = logging.getLogger("csdemo.api.montage")
 router = APIRouter(prefix="/api/montage", dependencies=[Depends(current_user)], tags=["montage"])
@@ -256,15 +257,17 @@ def list_jobs(
     user: User = Depends(current_user),
 ) -> list[dict]:
     q = select(RenderJob)
+    if (f := job_filter(user)) is not None:  # own + shared; the admin sees all
+        q = q.where(f)
     if mine:
         q = q.where(RenderJob.requested_by == user.steamid)
     rows = db.scalars(q.order_by(RenderJob.id.desc()).limit(limit)).all()
     return [service.job_dict(db, j, with_segments=False) for j in rows]
 
 
-def _job(db: Session, job_id: int) -> RenderJob:
+def _job(db: Session, job_id: int, user: User) -> RenderJob:
     j = db.get(RenderJob, job_id)
-    if j is None:
+    if j is None or not can_see_job(j, user):
         raise HTTPException(404, "job not found")
     return j
 
@@ -275,13 +278,13 @@ def _own(job: RenderJob, user: User) -> None:
 
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: int, db: Session = Depends(get_db)) -> dict:
-    return service.job_dict(db, _job(db, job_id))
+def get_job(job_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    return service.job_dict(db, _job(db, job_id, user))
 
 
 @router.post("/jobs/{job_id}/recompose")
 async def recompose(job_id: int, body: ComposeOptionsIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    job = _job(db, job_id)
+    job = _job(db, job_id, user)
     _own(job, user)
     changes = {k: v for k, v in body.model_dump(exclude={"music", "remove_music"}).items() if v is not None}
     if body.remove_music:
@@ -310,7 +313,7 @@ class JobPatch(BaseModel):
 
 @router.patch("/jobs/{job_id}")
 def patch_job(job_id: int, body: JobPatch, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    job = _job(db, job_id)
+    job = _job(db, job_id, user)
     _own(job, user)
     if body.shared is not None:
         job.shared = body.shared
@@ -322,7 +325,7 @@ def patch_job(job_id: int, body: JobPatch, db: Session = Depends(get_db), user: 
 
 @router.delete("/jobs/{job_id}")
 def delete_job(job_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    job = _job(db, job_id)
+    job = _job(db, job_id, user)
     _own(job, user)
     try:
         service.delete_job(db, job)
@@ -336,19 +339,37 @@ def delete_job(job_id: int, db: Session = Depends(get_db), user: User = Depends(
 
 @router.get("/feed")
 def feed(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)) -> list[dict]:
-    """Finished results that their owners marked as shared. Only allowlisted users can log in at all."""
+    """Finished results that their owners marked as shared (montage jobs and highlight clips), newest first.
+
+    Only allowlisted users can log in at all; nothing private appears here.
+    """
+    from .models_montage import SEGMENT_KIND
+
     jobs = db.scalars(
         select(RenderJob).where(RenderJob.shared.is_(True), RenderJob.status == "done", RenderJob.output_clip_id.is_not(None))
         .order_by(RenderJob.finished_at.desc(), RenderJob.id.desc()).limit(limit)
     ).all()  # fmt: skip
+    shared_clips = db.scalars(
+        select(Clip).where(Clip.shared.is_(True), Clip.status == "done", Clip.kind != SEGMENT_KIND)
+        .order_by(Clip.finished_at.desc(), Clip.id.desc()).limit(limit)
+    ).all()  # fmt: skip
     clips = {c.id: c for c in db.scalars(select(Clip).where(Clip.id.in_([j.output_clip_id for j in jobs]))).all()}
+    clips.update({c.id: c for c in shared_clips})
     matches = {m.id: m for m in db.scalars(select(Match).where(Match.id.in_({c.match_id for c in clips.values()}))).all()}
-    out = []
+    out, seen = [], set()
     for j in jobs:
         c = clips.get(j.output_clip_id)
         if c is None or c.status != "done":
             continue
+        seen.add(c.id)
         out.append({"job_id": j.id, "title": j.title, "kind": j.kind, "requested_by": j.requested_by,
                     "finished_at": j.finished_at.isoformat() if j.finished_at else None,
                     "clip": clip_dict(c, matches.get(c.match_id))})  # fmt: skip
-    return out
+    for c in shared_clips:
+        if c.id in seen:
+            continue
+        out.append({"job_id": None, "title": c.detail or c.kind, "kind": c.kind, "requested_by": c.requested_by,
+                    "finished_at": c.finished_at.isoformat() if c.finished_at else None,
+                    "clip": clip_dict(c, matches.get(c.match_id))})  # fmt: skip
+    out.sort(key=lambda x: x["finished_at"] or "", reverse=True)
+    return out[:limit]

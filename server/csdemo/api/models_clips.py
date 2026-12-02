@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, utcnow
@@ -75,6 +75,11 @@ class Clip(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notify_error: Mapped[str | None] = mapped_column(Text)
+    # Added by migration 0002 (kept last: same column order as the migration).
+    # Visible to the other allowlisted users (the friends feed); default private.
+    shared: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Times housekeeping re-enqueued it while queued (lost video job); capped.
+    requeues: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class TelegramLink(Base):
@@ -95,3 +100,15 @@ class TelegramLinkCode(Base):
     steamid: Mapped[str] = mapped_column(String(32), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SessionVersion(Base):
+    """Server-side session revocation: a session cookie is valid only while its
+    version equals the user's current version. Logout increments it, which
+    invalidates every session of that user (also stolen copies of the cookie)."""
+
+    __tablename__ = "session_versions"
+
+    steamid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
