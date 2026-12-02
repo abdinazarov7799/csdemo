@@ -83,12 +83,14 @@ def get_or_create_job(owner: str, source: str, dedupe_key: str | None, **fields)
     Session = get_sessionmaker()
     with Session() as s:
         if dedupe_key:
-            existing = s.scalars(select(ImportJob).where(ImportJob.dedupe_key == dedupe_key)).first()
+            # Row lock: two concurrent retries of the same failed import must not both restart it.
+            existing = s.scalars(select(ImportJob).where(ImportJob.dedupe_key == dedupe_key).with_for_update()).first()
             if existing is not None:
                 if existing.status != "failed":
-                    return existing, False
-                # retry a failed import
-                existing.owner, existing.source, existing.status, existing.error = owner, source, "pending", None
+                    return existing, False  # the session closes (ends the transaction) on return
+                # Retry a failed import. The job keeps its original owner (and source): a
+                # friend retrying the same match must not take another user's job over.
+                existing.status, existing.error = "pending", None
                 for k, v in fields.items():
                     setattr(existing, k, v)
                 s.commit()

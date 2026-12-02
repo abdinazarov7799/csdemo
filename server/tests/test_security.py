@@ -246,3 +246,26 @@ def test_clip_dedupe_only_within_the_same_owner(auth_client, monkeypatch, tmp_pa
     assert (get_settings().clips_dir / f"clip_{a['id']}.mp4").is_file()  # Alice's recording survives
     login_as(c, monkeypatch, ALICE)
     assert c.get(f"/api/clips/{a['id']}").json()["status"] == "done"
+
+
+# --------------------------------------------------------------------------- low: import retry ownership
+
+
+def test_retrying_a_failed_import_keeps_its_owner(client):
+    from csdemo.api.db import get_sessionmaker
+    from csdemo.importer.models import ImportJob
+    from csdemo.importer.service import get_or_create_job
+
+    job, created = get_or_create_job(ALICE, "url", "url:example.com/a.dem", url_display="https://example.com/a.dem")
+    assert created and job.owner == ALICE
+    # not failed: the same job is returned, nothing changes
+    again, created = get_or_create_job(BOB, "faceit", "url:example.com/a.dem")
+    assert not created and again.id == job.id and again.owner == ALICE
+    with get_sessionmaker()() as s:
+        s.get(ImportJob, job.id).status = "failed"
+        s.commit()
+    retry, created = get_or_create_job(BOB, "faceit", "url:example.com/a.dem", url_display="https://example.com/a.dem")
+    assert created and retry.id == job.id
+    with get_sessionmaker()() as s:
+        row = s.get(ImportJob, job.id)
+        assert (row.owner, row.source, row.status) == (ALICE, "url", "pending")
