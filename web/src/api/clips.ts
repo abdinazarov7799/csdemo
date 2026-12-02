@@ -10,6 +10,9 @@ export interface ClipOptions {
   resolution: Resolution;
   fps: Fps;
   orientation: Orientation;
+  /** Phase 5: 9:16 framing and recording effects (see api/montage.ts Effects). */
+  framing?: "crop" | "blur";
+  effects?: import("./montage").Effects;
 }
 
 export interface Clip {

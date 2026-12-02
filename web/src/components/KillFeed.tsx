@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { getKills } from "../api/client";
 import type { Kill, MatchDetail, Round } from "../api/types";
+import "./montage/montage.css";
 import { formatClock, reasonLabel, teamName, teamSideInRound, weaponLabel } from "../lib/format";
 import { GlobeIcon, HeadshotIcon, ReasonIcon } from "./Icons";
 import { ErrorState, Loading } from "./States";
+import { basket, killKey, useBasket } from "../lib/basket";
 
 type KillKind = "kill" | "world" | "suicide" | "teamkill";
 
@@ -52,6 +54,7 @@ export function KillFeed({ match, round, focusSteamid, onStep }: {
     const sd = teamSideInRound(round, t);
     return sd ? `side-text-${sd === "CT" ? "ct" : "t"}` : "side-text-none";
   };
+  const picked = useBasket(); // phase 5: kill selection for montages (re-renders on change)
   const maxRound = match.rounds.length ? Math.max(...match.rounds.map((r) => r.number)) : round.number;
   const winSide = round.winner === "CT" ? "ct" : "t";
 
@@ -93,7 +96,34 @@ export function KillFeed({ match, round, focusSteamid, onStep }: {
               const focus = focusSteamid != null && k.attacker_steamid === focusSteamid;
               const victim = <span className={`kf-player ${sideCls(k.victim_team)}`}>{k.victim_name ?? "?"}</span>;
               return (
-                <li key={`${k.tick}-${i}`} className={`kf-row kf-row--${kind}${focus ? " focus" : ""}`} data-kind={kind}>
+                <li key={`${k.tick}-${i}`} className={`kf-row kf-row--${kind}${focus ? " focus" : ""} kf-selectable`} data-kind={kind}>
+                  <span className="kf-pick">
+                    {kind === "kill" && k.attacker_steamid && (
+                      <input
+                        type="checkbox"
+                        aria-label="Montaj uchun tanlash"
+                        title="Montaj uchun tanlash"
+                        data-testid="kf-pick"
+                        checked={picked.some((p) => p.key === killKey({ ...k, match_id: match.id }))}
+                        onChange={() =>
+                          basket.toggle({
+                            key: killKey({ ...k, match_id: match.id }),
+                            match_id: match.id,
+                            map: match.map,
+                            tickrate: match.tickrate || 64,
+                            round: k.round,
+                            tick: k.tick,
+                            attacker_steamid: k.attacker_steamid!,
+                            attacker_name: k.attacker_name ?? "?",
+                            victim_steamid: k.victim_steamid,
+                            victim_name: k.victim_name,
+                            weapon: k.weapon,
+                            headshot: k.headshot,
+                          })
+                        }
+                      />
+                    )}
+                  </span>
                   <span className="kf-time num">{formatClock(k.time_in_round_s)}</span>
                   <span className="kf-main">
                     {kind === "world" ? (

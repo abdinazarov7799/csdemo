@@ -7,6 +7,7 @@ import "../components/analytics/analytics.css";
 import { ErrorState, Loading, NotFound, isNotFound } from "../components/States";
 import { formatDate, mapName, ratingClass, weaponLabel } from "../lib/format";
 import { METRIC_GROUPS, fmtMetric } from "../lib/metrics";
+import { PlayerKills } from "../components/montage/PlayerKills";
 
 const fx = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 const RESULT = { win: "G'", loss: "M", draw: "D" } as const;
@@ -318,6 +319,8 @@ export default function PlayerPage() {
           </ul>
         </section>
       </div>
+
+      <PlayerKills steamid={p.steamid} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { ClipDialog } from "../components/ClipDialog";
 import type { Highlight } from "../api/types";
 import { Highlights } from "../components/Highlights";
 import { KillFeed } from "../components/KillFeed";
+import { RoundClipBox } from "../components/montage/RoundClipBox";
 import { RoundTimeline } from "../components/RoundTimeline";
 import { Scoreboard } from "../components/Scoreboard";
 import { ErrorState, Loading, NotFound, isNotFound } from "../components/States";
@@ -157,6 +158,7 @@ export default function MatchPage() {
                 <span className="muted">Kill-feed'ni ko'rish uchun yuqoridagi raundni tanlang</span>
               </div>
             )}
+            {round && <RoundClipBox match={match} round={round} disabledReason={recordDisabled} />}
           </section>
           <section className="panel">
             <h2 className="section-title">
