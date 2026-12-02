@@ -43,3 +43,30 @@ For MVP parsing may run inline or in a background task.
 - `GET /api/matches/{id}/metrics` → `{available, status, economy:{round:{team1,team2,equip}}, players:[{steamid,name,team,metrics}]}`
 - `GET /api/maps`, `GET /api/maps/{map}` (radar transform + radar_url), `GET /api/maps/{map}/radar?level=lower` (PNG)
 - `GET /api/players?with=steamid&q=`, `GET /api/players/{steamid}` (aggregates, per_map, records, recent, trend, metrics, teammates), `GET /api/players/compare?a=&b=`
+
+## Phase 2 (clips, login, Telegram) — see server/csdemo/api/{clips,internal,telegram,auth}.py
+Clip object: `{id, match_id, map, highlight_id, round, kind, detail, steamid, player_name, start_tick, end_tick,
+  resolution: "720p"|"1080p"|"1440p", fps: 60|120, orientation: "horizontal"|"vertical",
+  status: "queued"|"recording"|"encoding"|"done"|"failed", progress: 0..1, note|null, error|null, requested_by,
+  file_url|null, file_size|null, duration_s|null, width|null, height|null, encoder|null,
+  created_at, updated_at, started_at|null, finished_at|null, notified_at|null}`
+- `POST /api/highlights/{id}/clip` body `{resolution?, fps?, orientation?}` → 201 clip. An identical active/done clip is
+  returned instead of a new one; 409 when the match's demo is no longer archived. `vertical` = centre crop (TODO phase 5: reframing).
+- `GET /api/matches/{id}/clip-info` → `{demo_available, demo_expires_at|null, queue_enabled, clips:[clip]}`
+- `GET /api/clips?match_id=&mine=true&status=&limit=` → `[clip]` (newest first)
+- `GET /api/clips/{id}` → clip; `GET /api/clips/{id}/file[?download=1]` → `video/mp4` with Range support (206)
+- `DELETE /api/clips/{id}` → `{ok:true}` (requester or admin; 409 while recording)
+- Auth: `GET /api/auth/steam?next=/path` (→ Steam OpenID), `GET /api/auth/steam/callback`, `GET /api/auth/me` →
+  `{authenticated, steamid, is_admin, auth_disabled}`, `POST /api/auth/logout`. Every other `/api/*` route except
+  `/api/health` answers 401 without a session cookie (unless `CSDEMO_AUTH_DISABLED=true`).
+- Telegram: `GET /api/telegram/status`, `POST /api/telegram/link-code` → one-time code + `t.me` deep link
+  (`/start <code>` in the bot links the chat to the SteamID), `DELETE /api/telegram/link`.
+- Recorder only (`Authorization: Bearer $RECORDER_TOKEN`; 503 when no token is configured), under `/api/internal`:
+  `POST /recorder/claim {clip_id, recorder_id}` → `{batch|null}` (all queued clips of that demo with the same
+  resolution+fps, with player spec slots); `GET /demos/{match_id}` (archived `.dem.zst`);
+  `POST /clips/{id}/status {status, progress?, note?, error?}` (`queued` = give back; failed after 3 claims);
+  `PUT /clips/{id}/file?duration_s&width&height&encoder` (MP4 body) or `POST /clips/{id}/register {file_name,...}`;
+  `POST /recorder/reset {recorder_id}` (crash recovery).
+- Demo retention: after a successful parse the demo is kept zstd-compressed in `CSDEMO_DEMO_ARCHIVE_DIR`
+  (`match_<id>.dem.zst`) for `CSDEMO_DEMO_RETENTION_DAYS` (default 30, 0 = phase-1 behaviour: deleted right away),
+  then deleted by the worker (daily 04:15, never while a clip of that match is queued/recording). Clips stay.
