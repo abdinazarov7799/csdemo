@@ -1,5 +1,5 @@
 // Client for the import API (server/csdemo/importer/api.py).
-import { ApiError, USE_MOCKS } from "./client";
+import { ApiError, USE_MOCKS, errorFromResponse } from "./client";
 
 export interface SteamImportSettings {
   steamid: string | null;
@@ -58,6 +58,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ApiError(0, "Serverga ulanib bo'lmadi");
   }
   if (!res.ok) {
+    if (res.status === 401) throw await errorFromResponse(res); // -> login page
     let msg = `${res.status} ${res.statusText}`;
     try {
       const b = await res.json();

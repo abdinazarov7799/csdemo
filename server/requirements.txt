@@ -10,5 +10,12 @@ pandas==3.1.2
 pyarrow==26.0.1
 polars==2.2.0
 zstandard==0.25.0
+# phase 2: job queue (Redis + arq), Steam login, Telegram bot
+arq==0.28.0
+redis==5.3.1
+hiredis==3.5.0
+itsdangerous==2.2.0
+aiogram==3.34.0
+# phase 3: auto-import
 cryptography==50.0.2
 httpx==0.29.0

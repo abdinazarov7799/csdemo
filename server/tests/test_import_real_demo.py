@@ -53,7 +53,8 @@ def test_real_demo_import_via_steam_poller(tmp_path, monkeypatch):
             with get_sessionmaker()() as s:
                 s.query(SteamImportSettings).update({"import_known_code": False})
                 s.commit()
-            res = service.check_steam_user("local")  # the poller's per-user job
+            owner = c.get("/api/auth/me").json()["steamid"]  # phase 2 dev user (auth disabled)
+            res = service.check_steam_user(owner)  # the poller's per-user job
             assert res == {"ok": True, "new_codes": 1, "imported": 1, "skipped": 0, "failed": 0, "error": None}
             job = c.get("/api/imports").json()[0]
             assert job["bytes_downloaded"] == len(payload)

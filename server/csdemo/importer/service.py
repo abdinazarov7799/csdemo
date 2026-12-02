@@ -353,7 +353,8 @@ def _check_steam_user(owner: str, gc: SteamGcClient, http: httpx.Client | None) 
 class SteamPoller:
     """Periodic background check of every enabled user (in-process thread).
 
-    TODO(phase 2 merge): run ``poll_once`` as an arq cron job instead.
+    Only used without the Redis queue; otherwise ``poll_once`` runs as the arq
+    cron job ``csdemo.worker.steam_poll``.
     """
 
     def __init__(self) -> None:

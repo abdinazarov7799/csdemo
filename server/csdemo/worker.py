@@ -1,0 +1,104 @@
+"""arq worker for the ``csdemo:parse`` queue (compose service ``worker``).
+
+    arq csdemo.worker.WorkerSettings
+
+Jobs: parse_match (demo -> DB, replaces the phase-1 FastAPI background task),
+prepare_clips (player slots, then hands clips to the video queue), and cron
+jobs for demo-archive retention, stuck clips and the Steam auto-import poll.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from arq import cron, func
+
+from csdemo import queue
+from csdemo.api.config import get_settings
+from csdemo.api.db import init_db
+from csdemo.api.ingest import process_match
+from csdemo.archive import cleanup_expired_archives
+from csdemo.clips import service
+from csdemo.importer import service as importer
+from csdemo.importer.config import get_import_settings
+
+log = logging.getLogger("csdemo.worker")
+
+
+async def parse_match(ctx, match_id: int) -> None:
+    await asyncio.to_thread(process_match, match_id)
+
+
+async def prepare_clips(ctx, match_id: int) -> list[int]:
+    ready = await asyncio.to_thread(service.prepare_clips, match_id)
+    for cid in ready:
+        await queue.enqueue_record(cid)
+    return ready
+
+
+async def cleanup_archives(ctx) -> int:
+    n = await asyncio.to_thread(cleanup_expired_archives)
+    if n:
+        log.info("deleted %s expired archived demos", n)
+    return n
+
+
+async def housekeeping(ctx) -> None:
+    failed = await asyncio.to_thread(service.fail_stale_clips)
+    if failed:
+        log.warning("clips timed out: %s", failed)
+    for mid in await asyncio.to_thread(service.unprepared_matches):
+        await queue.enqueue_prepare(mid)
+    for cid in await asyncio.to_thread(service.orphaned_queued_clips):
+        await queue.enqueue_record(cid)
+
+
+STEAM_POLL_KEY = "csdemo:steam_poll:last"
+
+
+async def steam_poll(ctx) -> list[dict] | None:
+    """Phase 3 Steam auto-import, every CSDEMO_STEAM_POLL_MINUTES (0 = off).
+
+    The cron fires every minute; a Redis key with that TTL makes it run once per
+    interval, also with several workers or after a restart.
+    """
+    minutes = get_import_settings().steam_poll_minutes
+    if minutes <= 0:
+        return None
+    if not await ctx["redis"].set(STEAM_POLL_KEY, "1", ex=max(int(minutes * 60), 60), nx=True):
+        return None
+    return await asyncio.to_thread(importer.poll_once)
+
+
+async def startup(ctx) -> None:
+    pkg = logging.getLogger("csdemo")
+    if not pkg.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        pkg.addHandler(h)
+        pkg.setLevel(logging.INFO)
+    get_settings().upload_dir.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(init_db)
+
+
+async def shutdown(ctx) -> None:
+    await queue.close_pool()
+
+
+class WorkerSettings:
+    queue_name = queue.PARSE_QUEUE
+    functions = [
+        func(parse_match, name=queue.JOB_PARSE, keep_result=0, timeout=3600, max_tries=2),
+        func(prepare_clips, name=queue.JOB_PREPARE, keep_result=0, timeout=1800, max_tries=3),
+    ]
+    cron_jobs = [
+        cron(cleanup_archives, hour={4}, minute={15}, run_at_startup=True),
+        cron(housekeeping, minute=set(range(0, 60, 5))),
+        cron(steam_poll, second={30}, timeout=1800),
+    ]
+    on_startup = startup
+    on_shutdown = shutdown
+    # Parsing is CPU/RAM heavy (a 300 MB demo needs a few GB); keep it small.
+    max_jobs = 2
+    redis_settings = queue.redis_settings() if queue.enabled() else None

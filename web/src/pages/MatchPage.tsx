@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getMatch, isPending } from "../api/client";
+import { clipStatusLabel, getClipInfo, isClipActive } from "../api/clips";
+import { ClipDialog } from "../components/ClipDialog";
 import type { Highlight } from "../api/types";
 import { Highlights } from "../components/Highlights";
 import { KillFeed } from "../components/KillFeed";
@@ -26,6 +28,29 @@ export default function MatchPage() {
     retry: (n, e) => !isNotFound(e) && n < 2,
     refetchInterval: (query) => (query.state.data && isPending(query.state.data.status) ? 2000 : false),
   });
+
+  const parsed = q.data?.status === "parsed";
+  const clipInfo = useQuery({
+    queryKey: ["clip-info", id],
+    queryFn: () => getClipInfo(id),
+    enabled: valid && parsed,
+    refetchInterval: (query) => (query.state.data?.clips.some((c) => isClipActive(c.status)) ? 2000 : false),
+  });
+  const [recording, setRecording] = useState<Highlight | null>(null);
+  const clipStatus = useMemo(() => {
+    const out: Record<number, string> = {};
+    for (const c of [...(clipInfo.data?.clips ?? [])].reverse()) {
+      if (c.highlight_id == null) continue;
+      out[c.highlight_id] =
+        c.status === "recording" || c.status === "encoding" ? `${Math.round(c.progress * 100)}%` : clipStatusLabel(c.status);
+    }
+    return out;
+  }, [clipInfo.data]);
+  const recordDisabled = !clipInfo.data
+    ? "Yuklanmoqda…"
+    : !clipInfo.data.demo_available
+      ? "Demo arxivda yo'q — klip yozib bo'lmaydi"
+      : null;
 
   const tab = (params.get("tab") ?? "overview") as MatchTab;
   const selectedRound = params.get("round") ? Number(params.get("round")) : null;
@@ -137,7 +162,15 @@ export default function MatchPage() {
             <h2 className="section-title">
               Highlight'lar <span className="count">{match.highlights.length}</span>
             </h2>
-            <Highlights items={match.highlights} activeId={activeHl?.id ?? null} onPick={pickHighlight} />
+            <Highlights
+              items={match.highlights}
+              activeId={activeHl?.id ?? null}
+              onPick={pickHighlight}
+              onRecord={setRecording}
+              recordDisabledReason={recordDisabled}
+              clipStatus={clipStatus}
+            />
+            {recording && <ClipDialog highlight={recording} onClose={() => setRecording(null)} />}
           </section>
         </div>
       </MatchTabs>

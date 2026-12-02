@@ -14,11 +14,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from csdemo import queue
 from csdemo.decompress import sniff
 from csdemo.importer.api import router as imports_router
 
+from . import clips as clips_api
+from . import internal as internal_api
+from . import telegram as telegram_api
 from .analytics import router as analytics_router
 from .auth import current_user
+from .auth import router as auth_router
 from .config import get_settings
 from .db import get_db, get_sessionmaker, init_db
 from .ingest import process_match
@@ -31,8 +36,12 @@ ALLOWED_SUFFIXES = (".dem", ".dem.gz", ".dem.zst", ".dem.bz2", ".gz", ".zst", ".
 UPLOAD_CHUNK = 1 << 20
 
 
-def _resume_pending() -> None:
-    """Matches left queued/parsing by a restart: re-parse if the file still exists."""
+def _resume_pending() -> list[int]:
+    """Matches left queued/parsing by a restart: re-parse if the file still exists.
+
+    Without a queue they are parsed here; with the arq queue the ids are returned
+    and re-enqueued (the job id ``parse:<id>`` makes this idempotent).
+    """
     Session = get_sessionmaker()
     with Session() as s:
         pending = s.scalars(select(Match).where(Match.status.in_(("queued", "parsing")))).all()
@@ -44,8 +53,11 @@ def _resume_pending() -> None:
             else:
                 m.status, m.error = "failed", "interrupted: demo file no longer available"
         s.commit()
+    if queue.enabled():
+        return todo
     for mid in todo:
         process_match(mid)
+    return todo
 
 
 @asynccontextmanager
@@ -59,8 +71,13 @@ async def lifespan(app: FastAPI):
         pkg_log.setLevel(logging.INFO)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     init_db()
-    threading.Thread(target=_resume_pending, name="resume-pending", daemon=True).start()
+    if queue.enabled():
+        for mid in _resume_pending():
+            await queue.enqueue_parse(mid)
+    else:
+        threading.Thread(target=_resume_pending, name="resume-pending", daemon=True).start()
     yield
+    await queue.close_pool()
 
 
 def create_app() -> FastAPI:
@@ -74,6 +91,10 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     app.include_router(router)
+    app.include_router(auth_router)
+    app.include_router(clips_api.router)
+    app.include_router(telegram_api.router)
+    app.include_router(internal_api.router)
     app.include_router(imports_router)
     app.include_router(analytics_router)  # phase 4: replay / heatmap / duels / metrics / maps
     app.include_router(players_router)  # phase 4: player profiles
@@ -131,7 +152,10 @@ async def upload_demo(file: UploadFile, background: BackgroundTasks, db: Session
     match = Match(status="queued", original_filename=fname[:255], demo_sha256=digest, upload_path=str(dest))
     db.add(match)
     db.commit()
-    background.add_task(process_match, match.id)
+    if queue.enabled():
+        await queue.enqueue_parse(match.id)
+    else:
+        background.add_task(process_match, match.id)
     return {"match_id": match.id, "status": "queued"}
 
 

@@ -13,13 +13,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from csdemo.api.auth import User, current_user
+from csdemo import queue
+from csdemo.api.auth import User, _user_for, current_user
+from csdemo.api.config import get_settings
 from csdemo.api.db import get_db
 from csdemo.api.models import utcnow
 
-from . import crypto, sharecode
+from . import crypto, service, sharecode
 from . import models as _models  # noqa: F401  (registers the tables before create_all)
-from . import service
 from .config import get_import_settings
 from .download import UrlNotAllowed
 from .models import ApiToken, ImportJob, SteamImportSettings
@@ -33,7 +34,10 @@ TOKEN_PREFIX = "csd_"
 
 @asynccontextmanager
 async def lifespan(app):
-    service.poller.start()
+    # With the Redis queue the worker service runs the poll as an arq cron job
+    # (csdemo.worker.steam_poll); the in-process thread is the no-queue fallback.
+    if not queue.enabled():
+        service.poller.start()
     yield
     service.poller.stop()
 
@@ -57,9 +61,16 @@ async def token_or_session_user(request: Request, db: Session = Depends(get_db))
         row = db.scalars(select(ApiToken).where(ApiToken.token_hash == _hash_token(token))).first()
         if row is None:
             raise HTTPException(401, "invalid API token")
+        settings = get_settings()
+        if not settings.auth_disabled and row.owner not in settings.allowed:
+            # the owner was removed from CSDEMO_ALLOWED_STEAMIDS (or the token
+            # was made while login was disabled): the token no longer works
+            raise HTTPException(401, "API token owner is not allowed")
         row.last_used_at = utcnow()
         db.commit()
-        return User(steamid=None if row.owner == "local" else row.owner, anonymous=row.owner == "local")
+        if row.owner == "local":
+            return User(steamid=None, anonymous=True)
+        return _user_for(row.owner)
     return await current_user(request)
 
 

@@ -1,3 +1,30 @@
+x-csdemo-env: &csdemo-env
+  CSDEMO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-csdemo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-csdemo}
+  CSDEMO_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  CSDEMO_DATA_DIR: /data
+  CSDEMO_DEMO_ARCHIVE_DIR: /archive
+  CSDEMO_CLIP_DIR: /clips
+  CSDEMO_DEMO_RETENTION_DAYS: ${CSDEMO_DEMO_RETENTION_DAYS:-30}
+  CSDEMO_MAX_UPLOAD_MB: ${CSDEMO_MAX_UPLOAD_MB:-1024}
+  CSDEMO_MAX_DEMO_MB: ${CSDEMO_MAX_DEMO_MB:-3072}
+  CSDEMO_KEEP_FAILED_DEMOS: ${CSDEMO_KEEP_FAILED_DEMOS:-false}
+  CSDEMO_PUBLIC_URL: ${CSDEMO_PUBLIC_URL:-}
+  # Auto-import (phase 3): the API serves the import routes, the worker runs the Steam poll.
+  CSDEMO_SECRET_KEY: ${CSDEMO_SECRET_KEY:-}
+  STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
+  CSDEMO_STEAM_GC_URL: http://steam-gc:8090
+  CSDEMO_STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
+  CSDEMO_STEAM_POLL_MINUTES: ${CSDEMO_STEAM_POLL_MINUTES:-10}
+  # Analytics (phase 4): produced while parsing, i.e. in the worker.
+  CSDEMO_TICK_ANALYTICS: ${CSDEMO_TICK_ANALYTICS:-true}
+  CSDEMO_REPLAY_HZ: ${CSDEMO_REPLAY_HZ:-8}
+  CSDEMO_KEEP_FULL_TICKS: ${CSDEMO_KEEP_FULL_TICKS:-true}
+
+x-csdemo-volumes: &csdemo-volumes
+  - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
+  - ${CSDEMO_ARCHIVE_PATH:-./data/archive}:/archive
+  - ${CSDEMO_CLIPS_PATH:-./data/clips}:/clips
+
 services:
   postgres:
     image: postgres:16
@@ -14,32 +41,94 @@ services:
       timeout: 5s
       retries: 20
 
+  # Job queues (arq): csdemo:parse (worker), csdemo:video (Windows recorder),
+  # csdemo:bot (bot). Published on 127.0.0.1 only, so the Windows recorder can
+  # reach it via localhost (Docker Desktop forwards it) but the LAN cannot.
+  redis:
+    image: redis:7.4.12-alpine3.22
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    volumes:
+      - ${CSDEMO_REDIS_PATH:-./data/redis}:/data
+    ports:
+      - "127.0.0.1:${CSDEMO_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
   api:
     build: ./server
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
-      CSDEMO_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-csdemo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-csdemo}
-      CSDEMO_DATA_DIR: /data
-      CSDEMO_MAX_UPLOAD_MB: ${CSDEMO_MAX_UPLOAD_MB:-1024}
-      CSDEMO_MAX_DEMO_MB: ${CSDEMO_MAX_DEMO_MB:-3072}
-      CSDEMO_KEEP_FAILED_DEMOS: ${CSDEMO_KEEP_FAILED_DEMOS:-false}
+      <<: *csdemo-env
       CSDEMO_CORS_ORIGINS: ${CSDEMO_CORS_ORIGINS:-}
-      # Auto-import (phase 3)
-      CSDEMO_SECRET_KEY: ${CSDEMO_SECRET_KEY:-}
-      STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
-      CSDEMO_STEAM_GC_URL: http://steam-gc:8090
-      CSDEMO_STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
-      CSDEMO_STEAM_POLL_MINUTES: ${CSDEMO_STEAM_POLL_MINUTES:-10}
-      CSDEMO_TICK_ANALYTICS: ${CSDEMO_TICK_ANALYTICS:-true}
-      CSDEMO_REPLAY_HZ: ${CSDEMO_REPLAY_HZ:-8}
-      CSDEMO_KEEP_FULL_TICKS: ${CSDEMO_KEEP_FULL_TICKS:-true}
-    volumes:
-      - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
+      CSDEMO_RECORDER_TOKEN: ${RECORDER_TOKEN:-}
+      CSDEMO_SESSION_SECRET: ${CSDEMO_SESSION_SECRET:-}
+      CSDEMO_ALLOWED_STEAMIDS: ${CSDEMO_ALLOWED_STEAMIDS:-}
+      CSDEMO_ADMIN_STEAMID: ${CSDEMO_ADMIN_STEAMID:-}
+      CSDEMO_AUTH_DISABLED: ${CSDEMO_AUTH_DISABLED:-false}
+      CSDEMO_COOKIE_SECURE: ${CSDEMO_COOKIE_SECURE:-false}
+      CSDEMO_TELEGRAM_BOT_USERNAME: ${CSDEMO_TELEGRAM_BOT_USERNAME:-}
+    volumes: *csdemo-volumes
     ports:
+      # The recorder uses the API too (claim jobs, download demos, upload clips).
       - "${CSDEMO_API_PORT:-8000}:8000"
+
+  # Demo parsing, clip preparation and archive retention (arq, queue csdemo:parse).
+  worker:
+    build: ./server
+    restart: unless-stopped
+    command: ["arq", "csdemo.worker.WorkerSettings"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *csdemo-env
+    volumes: *csdemo-volumes
+
+  # Telegram bot: /start <code>, /clips, and delivery of finished clips (queue csdemo:bot).
+  bot:
+    build: ./server
+    restart: unless-stopped
+    command: ["python", "-m", "csdemo.bot"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *csdemo-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}  # without it the bot idles and logs an error
+      # https://api.telegram.org (50 MB uploads) or the local server below (2000 MB):
+      # TELEGRAM_API_BASE=http://telegram-bot-api:8081 and `--profile tgapi`.
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      TELEGRAM_UPLOAD_LIMIT_MB: ${TELEGRAM_UPLOAD_LIMIT_MB:-}
+    volumes: *csdemo-volumes
+
+  # Optional local Bot API server for clips > 50 MB: docker compose --profile tgapi up -d
+  # Needs TELEGRAM_API_ID / TELEGRAM_API_HASH from https://my.telegram.org.
+  # Before switching a bot from the cloud API to a local server, call logOut once:
+  # https://core.telegram.org/bots/api#logout
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:10.4
+    profiles: ["tgapi"]
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    volumes:
+      - ${CSDEMO_TGAPI_PATH:-./data/telegram-bot-api}:/var/lib/telegram-bot-api
 
   # Steam bot + CS2 Game Coordinator: share code -> demo URL. Internal only (no ports).
   steam-gc:
