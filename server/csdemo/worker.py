@@ -48,6 +48,8 @@ async def housekeeping(ctx) -> None:
         log.warning("clips timed out: %s", failed)
     for mid in await asyncio.to_thread(service.unprepared_matches):
         await queue.enqueue_prepare(mid)
+    for cid in await asyncio.to_thread(service.orphaned_queued_clips):
+        await queue.enqueue_record(cid)
 
 
 async def startup(ctx) -> None:

@@ -81,7 +81,10 @@ async def enqueue_prepare(match_id: int, defer_s: float | None = None):
 
 
 async def enqueue_record(clip_id: int, defer_s: float | None = None):
-    return await enqueue(VIDEO_QUEUE, JOB_RECORD, clip_id, defer_s=defer_s)
+    # One job per clip at a time (arq ignores an enqueue while a job with this id
+    # is queued or running). Lost/expired jobs are re-enqueued by the parse
+    # worker's housekeeping (service.orphaned_queued_clips).
+    return await enqueue(VIDEO_QUEUE, JOB_RECORD, clip_id, defer_s=defer_s, job_id=f"record:{clip_id}")
 
 
 async def enqueue_notify(clip_id: int):

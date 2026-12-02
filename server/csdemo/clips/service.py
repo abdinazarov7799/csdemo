@@ -210,3 +210,18 @@ def unprepared_matches(older_than_s: float = 120) -> list[int]:
     with get_sessionmaker()() as s:
         rows = s.scalars(select(Clip).where(Clip.status == "queued", Clip.prepared.is_(False))).all()
         return sorted({c.match_id for c in rows if aware(c.created_at) < limit})
+
+
+def orphaned_queued_clips(older_than_s: float = 600) -> list[int]:
+    """Prepared clips still queued without any update for a while.
+
+    Their video job may have expired in Redis (arq drops jobs not started within
+    a day, e.g. while the recorder PC was off) or been lost; re-enqueueing is
+    safe because claims are atomic and the job id is per clip.
+    """
+    from csdemo.api.db import get_sessionmaker
+
+    limit = datetime.now(timezone.utc) - timedelta(seconds=older_than_s)
+    with get_sessionmaker()() as s:
+        rows = s.scalars(select(Clip).where(Clip.status == "queued", Clip.prepared.is_(True))).all()
+        return [c.id for c in rows if aware(c.updated_at) < limit]
