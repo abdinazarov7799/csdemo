@@ -46,7 +46,9 @@ def client(tmp_path, monkeypatch):
 
 
 def test_health(client):
-    assert client.get("/api/health").json() == {"ok": True}
+    body = client.get("/api/health").json()
+    assert body["ok"] is True and body["status"] in ("ok", "warn")
+    assert body["checks"]["db"]["ok"] is True
 
 
 def test_upload_parse_and_read(client):

@@ -17,12 +17,15 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
     pip install -r requirements.txt
 
+COPY alembic.ini ./
 COPY csdemo ./csdemo
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-# Runs as root only long enough to fix ownership of the data volume, then drops
-# to this unprivileged user (see docker-entrypoint.sh).
+# Runs as this unprivileged user. Bind-mounted data dirs must be writable by
+# uid 10001: the one-shot `volumes-init` compose service (user: root) fixes that
+# before api/worker/bot start (see docker-entrypoint.sh).
 RUN useradd --system --uid 10001 csdemo && mkdir -p /data && chown csdemo /data
+USER csdemo
 
 ENV CSDEMO_DATA_DIR=/data
 EXPOSE 8000
@@ -31,4 +34,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
 # The same image runs the API (default CMD), the parse worker (arq csdemo.worker.WorkerSettings)
 # and the Telegram bot (python -m csdemo.bot); see docker-compose.yml.
 ENTRYPOINT ["docker-entrypoint.sh"]
+# Forwarded headers (X-Forwarded-Proto/For) are trusted only from the IPs in
+# FORWARDED_ALLOW_IPS (uvicorn reads it; compose sets it to the web container's
+# fixed address, i.e. nginx, which itself trusts them only from cloudflared).
+ENV FORWARDED_ALLOW_IPS=127.0.0.1
 CMD ["uvicorn", "csdemo.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

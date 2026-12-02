@@ -56,6 +56,16 @@ async def cleanup_archives(ctx) -> int:
     return n
 
 
+async def cleanup_uploads(ctx) -> int:
+    """Delete resumable (tus) uploads abandoned for CSDEMO_TUS_EXPIRE_HOURS."""
+    from csdemo.api.uploads import cleanup_stale_uploads
+
+    n = await asyncio.to_thread(cleanup_stale_uploads)
+    if n:
+        log.info("deleted %s abandoned partial uploads", n)
+    return n
+
+
 async def housekeeping(ctx) -> None:
     failed = await asyncio.to_thread(service.fail_stale_clips)
     if failed:
@@ -113,6 +123,7 @@ class WorkerSettings:
     cron_jobs = [
         cron(cleanup_archives, hour={4}, minute={15}, run_at_startup=True),
         cron(housekeeping, minute=set(range(0, 60, 5))),
+        cron(cleanup_uploads, minute={20}, run_at_startup=True),
         cron(steam_poll, second={30}, timeout=1800),
     ]
     on_startup = startup

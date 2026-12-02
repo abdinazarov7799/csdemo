@@ -74,6 +74,28 @@ class Settings(BaseSettings):
     montage_x264_preset: str = "veryfast"
     montage_crf: int = 20
 
+    # --- ops hardening ---------------------------------------------------------
+    # Resumable (tus) uploads: max PATCH body. Keep it well under Cloudflare's
+    # 100 MB request limit; nginx's /api/uploads/ client_max_body_size must be larger.
+    tus_chunk_mb: int = 50
+    # Unfinished uploads untouched for this long are deleted (worker cron).
+    tus_expire_hours: int = 24
+    # Unfinished uploads one user may have at a time.
+    tus_max_open_per_user: int = 5
+    # Refuse new uploads when less than this would stay free on the data disk.
+    upload_min_free_mb: int = 2048
+    # Daily pg_dump target (mounted read-only into the api for /api/health).
+    backup_dir: Path | None = None
+    # /api/health "warn" thresholds.
+    health_min_free_gb: float = 20.0
+    backup_max_age_hours: float = 36.0
+    # Enables FastAPI /docs, /redoc and /openapi.json (off in production).
+    debug: bool = False
+
+    @property
+    def tus_dir(self) -> Path:
+        return self.upload_dir / "tus"
+
     @property
     def music_dir(self) -> Path:
         return self.data_dir / "music"
