@@ -16,11 +16,13 @@ from sqlalchemy.orm import Session
 
 from csdemo.decompress import sniff
 
+from .analytics import router as analytics_router
 from .auth import current_user
 from .config import get_settings
 from .db import get_db, get_sessionmaker, init_db
 from .ingest import process_match
 from .models import Highlight, Kill, Match, MatchPlayer, Round
+from .players import router as players_router
 
 log = logging.getLogger("csdemo.api")
 
@@ -71,6 +73,8 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     app.include_router(router)
+    app.include_router(analytics_router)  # phase 4: replay / heatmap / duels / metrics / maps
+    app.include_router(players_router)  # phase 4: player profiles
     return app
 
 

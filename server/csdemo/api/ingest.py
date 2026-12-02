@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import delete
 
+from csdemo.analytics.pipeline import build_analytics, store_analytics
 from csdemo.decompress import decompress_to
 from csdemo.highlights import detect_highlights
 from csdemo.parser import TICKRATE, parse_demo
@@ -153,9 +154,12 @@ def process_match(match_id: int) -> None:
     try:
         decompress_to(upload, work, max_bytes=settings.max_demo_mb * 1024 * 1024)
         data = parse_demo(str(work))
+        # tick artifacts must be produced now: the demo is deleted below
+        analytics = build_analytics(str(work), data, match_id)
         with Session() as s:
             match = s.get(Match, match_id)
             store_parsed(s, match, data)
+            store_analytics(s, match_id, analytics)
             match.upload_path = None
             s.commit()
         ok = True
