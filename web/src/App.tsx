@@ -5,7 +5,10 @@ import ClipsPage from "./pages/ClipsPage";
 import LoginPage from "./pages/LoginPage";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
+import ImportPage from "./pages/ImportPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import PlayerPage from "./pages/PlayerPage";
+import PlayersPage from "./pages/PlayersPage";
 
 export default function App() {
   return (
@@ -18,6 +21,8 @@ export default function App() {
         <nav>
           <Link to="/">O'yinlar</Link>
           <Link to="/clips">Kliplar</Link>
+          <Link to="/import">Import</Link>
+          <Link to="/players">O'yinchilar</Link>
         </nav>
         {USE_MOCKS && <span className="mock-badge" title="VITE_USE_MOCKS=1">MOCK</span>}
         <UserMenu />
@@ -28,6 +33,9 @@ export default function App() {
           <Route path="/matches/:id" element={<MatchPage />} />
           <Route path="/clips" element={<ClipsPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/import" element={<ImportPage />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/players/:steamid" element={<PlayerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

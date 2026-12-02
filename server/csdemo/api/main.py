@@ -16,16 +16,19 @@ from sqlalchemy.orm import Session
 
 from csdemo import queue
 from csdemo.decompress import sniff
+from csdemo.importer.api import router as imports_router
 
 from . import clips as clips_api
 from . import internal as internal_api
 from . import telegram as telegram_api
+from .analytics import router as analytics_router
 from .auth import current_user
 from .auth import router as auth_router
 from .config import get_settings
 from .db import get_db, get_sessionmaker, init_db
 from .ingest import process_match
 from .models import Highlight, Kill, Match, MatchPlayer, Round
+from .players import router as players_router
 
 log = logging.getLogger("csdemo.api")
 
@@ -92,6 +95,9 @@ def create_app() -> FastAPI:
     app.include_router(clips_api.router)
     app.include_router(telegram_api.router)
     app.include_router(internal_api.router)
+    app.include_router(imports_router)
+    app.include_router(analytics_router)  # phase 4: replay / heatmap / duels / metrics / maps
+    app.include_router(players_router)  # phase 4: player profiles
     return app
 
 

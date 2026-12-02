@@ -4,7 +4,7 @@
 
 Jobs: parse_match (demo -> DB, replaces the phase-1 FastAPI background task),
 prepare_clips (player slots, then hands clips to the video queue), and cron
-jobs for demo-archive retention and stuck clips.
+jobs for demo-archive retention, stuck clips and the Steam auto-import poll.
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ from csdemo.api.db import init_db
 from csdemo.api.ingest import process_match
 from csdemo.archive import cleanup_expired_archives
 from csdemo.clips import service
+from csdemo.importer import service as importer
+from csdemo.importer.config import get_import_settings
 
 log = logging.getLogger("csdemo.worker")
 
@@ -52,6 +54,23 @@ async def housekeeping(ctx) -> None:
         await queue.enqueue_record(cid)
 
 
+STEAM_POLL_KEY = "csdemo:steam_poll:last"
+
+
+async def steam_poll(ctx) -> list[dict] | None:
+    """Phase 3 Steam auto-import, every CSDEMO_STEAM_POLL_MINUTES (0 = off).
+
+    The cron fires every minute; a Redis key with that TTL makes it run once per
+    interval, also with several workers or after a restart.
+    """
+    minutes = get_import_settings().steam_poll_minutes
+    if minutes <= 0:
+        return None
+    if not await ctx["redis"].set(STEAM_POLL_KEY, "1", ex=max(int(minutes * 60), 60), nx=True):
+        return None
+    return await asyncio.to_thread(importer.poll_once)
+
+
 async def startup(ctx) -> None:
     pkg = logging.getLogger("csdemo")
     if not pkg.handlers:
@@ -76,6 +95,7 @@ class WorkerSettings:
     cron_jobs = [
         cron(cleanup_archives, hour={4}, minute={15}, run_at_startup=True),
         cron(housekeeping, minute=set(range(0, 60, 5))),
+        cron(steam_poll, second={30}, timeout=1800),
     ]
     on_startup = startup
     on_shutdown = shutdown

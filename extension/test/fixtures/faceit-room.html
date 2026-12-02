@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Minimal stand-in for a FACEIT CS2 match room (the real page is a React SPA with
+     hashed class names; the content script only relies on the URL and the button text). -->
+<html><head><meta charset="utf-8"><title>FACEIT room</title></head>
+<body>
+  <div id="root">
+    <div class="styles__Header-sc-1x8">
+      <h1>Match room</h1>
+      <div class="styles__Actions-sc-9ab" id="actions"></div>
+    </div>
+  </div>
+  <script>
+    window.watchClicks = 0;
+    // FACEIT renders the "Watch demo" button late (after the match data loads).
+    setTimeout(() => {
+      const b = document.createElement('button');
+      b.className = 'ButtonBase__Wrapper-sc-1ngi8mo';
+      b.innerHTML = '<span>Watch demo</span>';
+      b.addEventListener('click', () => { window.watchClicks++; });
+      document.getElementById('actions').appendChild(b);
+      const other = document.createElement('button');
+      other.textContent = 'Share';
+      document.getElementById('actions').appendChild(other);
+    }, 400);
+  </script>
+</body></html>

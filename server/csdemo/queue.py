@@ -76,6 +76,19 @@ async def enqueue_parse(match_id: int):
     return await enqueue(PARSE_QUEUE, JOB_PARSE, match_id, job_id=f"parse:{match_id}")
 
 
+async def enqueue_parse_once(match_id: int):
+    """enqueue_parse for callers without a long-lived event loop (sync threads):
+    uses a short-lived connection instead of the process-wide pool, which is
+    bound to the loop that created it."""
+    pool = await create_pool(redis_settings())
+    try:
+        job = await pool.enqueue_job(JOB_PARSE, match_id, _queue_name=PARSE_QUEUE, _job_id=f"parse:{match_id}")
+        log.info("enqueued %s(%s) on %s", JOB_PARSE, match_id, PARSE_QUEUE)
+        return job
+    finally:
+        await pool.aclose()
+
+
 async def enqueue_prepare(match_id: int, defer_s: float | None = None):
     return await enqueue(PARSE_QUEUE, JOB_PREPARE, match_id, defer_s=defer_s)
 

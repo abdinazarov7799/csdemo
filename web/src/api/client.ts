@@ -14,7 +14,7 @@ export class ApiError extends Error {
 
 const loadMocks = () => import("../mocks/handlers");
 
-async function errorFromResponse(res: Response): Promise<ApiError> {
+export async function errorFromResponse(res: Response): Promise<ApiError> {
   // Phase 2: not logged in (Steam login) -> login page.
   if (res.status === 401 && !location.pathname.startsWith("/login")) {
     location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
@@ -30,7 +30,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(res.status, msg);
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { headers: { Accept: "application/json" }, signal });

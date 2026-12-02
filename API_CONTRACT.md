@@ -34,3 +34,12 @@ For MVP parsing may run inline or in a background task.
     "distance_m": float|null }]`
 
 ## GET /api/health -> {"ok": true}
+
+## Phase 4 (analytics) — see server/csdemo/api/{analytics,players}.py, server/docs/metrics.md
+- `GET /api/matches/{id}/replay` → index `{available, status, error, hz, map, rounds:[{round,json_bytes,gzip_bytes}]}`
+- `GET /api/matches/{id}/replay?round=N` → per-round payload (format documented in server/csdemo/analytics/replay.py; served gzip-encoded)
+- `GET /api/matches/{id}/heatmap?type=kills|deaths&steamid=&side=T|CT` → `{map, type, available, points:[{x,y,z,round,steamid,side,weapon,headshot,other}]}`
+- `GET /api/matches/{id}/duels` → `{players, kills:{a:{b:n}}, headshots, opening}`
+- `GET /api/matches/{id}/metrics` → `{available, status, economy:{round:{team1,team2,equip}}, players:[{steamid,name,team,metrics}]}`
+- `GET /api/maps`, `GET /api/maps/{map}` (radar transform + radar_url), `GET /api/maps/{map}/radar?level=lower` (PNG)
+- `GET /api/players?with=steamid&q=`, `GET /api/players/{steamid}` (aggregates, per_map, records, recent, trend, metrics, teammates), `GET /api/players/compare?a=&b=`

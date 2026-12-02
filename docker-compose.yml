@@ -9,6 +9,16 @@ x-csdemo-env: &csdemo-env
   CSDEMO_MAX_DEMO_MB: ${CSDEMO_MAX_DEMO_MB:-3072}
   CSDEMO_KEEP_FAILED_DEMOS: ${CSDEMO_KEEP_FAILED_DEMOS:-false}
   CSDEMO_PUBLIC_URL: ${CSDEMO_PUBLIC_URL:-}
+  # Auto-import (phase 3): the API serves the import routes, the worker runs the Steam poll.
+  CSDEMO_SECRET_KEY: ${CSDEMO_SECRET_KEY:-}
+  STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
+  CSDEMO_STEAM_GC_URL: http://steam-gc:8090
+  CSDEMO_STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
+  CSDEMO_STEAM_POLL_MINUTES: ${CSDEMO_STEAM_POLL_MINUTES:-10}
+  # Analytics (phase 4): produced while parsing, i.e. in the worker.
+  CSDEMO_TICK_ANALYTICS: ${CSDEMO_TICK_ANALYTICS:-true}
+  CSDEMO_REPLAY_HZ: ${CSDEMO_REPLAY_HZ:-8}
+  CSDEMO_KEEP_FULL_TICKS: ${CSDEMO_KEEP_FULL_TICKS:-true}
 
 x-csdemo-volumes: &csdemo-volumes
   - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
@@ -120,6 +130,19 @@ services:
     volumes:
       - ${CSDEMO_TGAPI_PATH:-./data/telegram-bot-api}:/var/lib/telegram-bot-api
 
+  # Steam bot + CS2 Game Coordinator: share code -> demo URL. Internal only (no ports).
+  steam-gc:
+    build: ./steam-gc
+    restart: unless-stopped
+    environment:
+      STEAM_BOT_USERNAME: ${STEAM_BOT_USERNAME:-}
+      STEAM_BOT_PASSWORD: ${STEAM_BOT_PASSWORD:-}
+      STEAM_BOT_SHARED_SECRET: ${STEAM_BOT_SHARED_SECRET:-}
+      STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
+    volumes:
+      # named volume: keeps the bot's refresh token (owned by the image's node user)
+      - steam-gc-state:/state
+
   web:
     build: ./web
     restart: unless-stopped
@@ -127,3 +150,6 @@ services:
       - api
     ports:
       - "${CSDEMO_WEB_PORT:-8080}:80"
+
+volumes:
+  steam-gc-state:

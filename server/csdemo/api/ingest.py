@@ -14,6 +14,7 @@ from pathlib import Path
 
 from sqlalchemy import delete
 
+from csdemo.analytics.pipeline import build_analytics, store_analytics
 from csdemo.archive import archive_demo, expiry
 from csdemo.decompress import decompress_to
 from csdemo.highlights import detect_highlights
@@ -161,6 +162,8 @@ def process_match(match_id: int) -> None:
     try:
         decompress_to(upload, work, max_bytes=settings.max_demo_mb * 1024 * 1024)
         data = parse_demo(str(work))
+        # tick artifacts must be produced now: the demo is deleted below
+        analytics = build_analytics(str(work), data, match_id)
         archived = None
         if settings.demo_retention_days > 0:
             try:
@@ -171,6 +174,7 @@ def process_match(match_id: int) -> None:
         with Session() as s:
             match = s.get(Match, match_id)
             store_parsed(s, match, data)
+            store_analytics(s, match_id, analytics)
             match.upload_path = None
             if archived is not None:
                 path, size, digest = archived

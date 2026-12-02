@@ -1,0 +1,188 @@
+{
+ "_source": "Overview files (resource/overviews/<map>.txt) from the CS2 game depot, as mirrored by SteamDatabase/GameTracking-CS2 and MurkyYT/cs2-map-icons data/available.json; fetched 2026-12-02. Lower level: z < lower_max_z uses the <map>_lower radar with the same transform.",
+ "maps": {
+  "ar_baggage": {
+   "pos_x": -1316.0,
+   "pos_y": 1288.0,
+   "scale": 2.539062,
+   "lower_max_z": -5.0,
+   "radar": "ar_baggage_radar_psd.png",
+   "radar_lower": "ar_baggage_lower_radar_psd.png",
+   "display_name": "Baggage"
+  },
+  "ar_shoots": {
+   "pos_x": -1368.0,
+   "pos_y": 1952.0,
+   "scale": 2.6875,
+   "radar": "ar_shoots_radar_psd.png",
+   "display_name": "Shoots (Day)"
+  },
+  "ar_shoots_night": {
+   "pos_x": -1368.0,
+   "pos_y": 1952.0,
+   "scale": 2.6875,
+   "radar": "ar_shoots_night_radar_psd.png",
+   "display_name": "Shoots (Night)"
+  },
+  "cs_italy": {
+   "pos_x": -2647.0,
+   "pos_y": 2592.0,
+   "scale": 4.6,
+   "radar": "cs_italy_radar_psd.png",
+   "display_name": "Italy"
+  },
+  "cs_office": {
+   "pos_x": -1838.0,
+   "pos_y": 1858.0,
+   "scale": 4.1,
+   "radar": "cs_office_radar_psd.png",
+   "display_name": "Office"
+  },
+  "cs_shelter": {
+   "pos_x": -3448.7712,
+   "pos_y": 3805.3228,
+   "scale": 3.311857,
+   "radar": "cs_shelter_radar_tga.png",
+   "display_name": "Shelter"
+  },
+  "de_ancient": {
+   "pos_x": -2953.0,
+   "pos_y": 2164.0,
+   "scale": 5.0,
+   "radar": "de_ancient_radar_psd.png",
+   "display_name": "Ancient"
+  },
+  "de_ancient_night": {
+   "pos_x": -2953.0,
+   "pos_y": 2164.0,
+   "scale": 5.0,
+   "radar": "de_ancient_night_radar_psd.png",
+   "display_name": "Ancient"
+  },
+  "de_anubis": {
+   "pos_x": -2796.0,
+   "pos_y": 3328.0,
+   "scale": 5.22,
+   "radar": "de_anubis_radar_psd.png",
+   "display_name": "Anubis"
+  },
+  "de_boulder": {
+   "pos_x": -3273.4917,
+   "pos_y": 2930.2207,
+   "scale": 2.8491137,
+   "radar": "de_boulder_radar_tga.png",
+   "display_name": "Boulder"
+  },
+  "de_cache": {
+   "pos_x": -2000.0,
+   "pos_y": 3250.0,
+   "scale": 5.5,
+   "radar": "de_cache_radar_psd.png",
+   "display_name": "Cache"
+  },
+  "de_cbble": {
+   "pos_x": -3615.0,
+   "pos_y": 2712.0,
+   "scale": 4.724792,
+   "radar": "de_cbble_radar_psd.png",
+   "display_name": "Cobblestone"
+  },
+  "de_debris": {
+   "pos_x": -3015.2393,
+   "pos_y": 2919.2393,
+   "scale": 1.9445695,
+   "radar": "de_debris_radar_tga.png",
+   "display_name": "Debris"
+  },
+  "de_dust": {
+   "pos_x": -2850.0,
+   "pos_y": 4073.0,
+   "scale": 6.0,
+   "radar": "de_dust_radar.png",
+   "display_name": "Dust"
+  },
+  "de_dust2": {
+   "pos_x": -2476.0,
+   "pos_y": 3239.0,
+   "scale": 4.4,
+   "radar": "de_dust2_radar_psd.png",
+   "display_name": "Dust II"
+  },
+  "de_eldorado": {
+   "pos_x": -3548.6814,
+   "pos_y": 2571.1816,
+   "scale": 2.0656068,
+   "radar": "de_eldorado_v20_radar_tga.png",
+   "display_name": "El Dorado"
+  },
+  "de_fachwerk": {
+   "pos_x": -2311.0767,
+   "pos_y": 2874.6204,
+   "scale": 2.5537856,
+   "radar": "de_fachwerk_radar_tga_e7f1da5c.png",
+   "display_name": "Fachwerk"
+  },
+  "de_inferno": {
+   "pos_x": -2087.0,
+   "pos_y": 3870.0,
+   "scale": 4.9,
+   "radar": "de_inferno_radar_psd.png",
+   "display_name": "Inferno"
+  },
+  "de_mirage": {
+   "pos_x": -3230.0,
+   "pos_y": 1713.0,
+   "scale": 5.0,
+   "radar": "de_mirage_radar_psd.png",
+   "display_name": "Mirage"
+  },
+  "de_nuke": {
+   "pos_x": -3453.0,
+   "pos_y": 2887.0,
+   "scale": 7.0,
+   "lower_max_z": -495.0,
+   "radar": "de_nuke_radar_psd.png",
+   "radar_lower": "de_nuke_lower_radar_psd.png",
+   "display_name": "Nuke"
+  },
+  "de_overpass": {
+   "pos_x": -4831.0,
+   "pos_y": 1781.0,
+   "scale": 5.2,
+   "radar": "de_overpass_radar_psd.png",
+   "display_name": "Overpass"
+  },
+  "de_poseidon": {
+   "pos_x": -1046.3943,
+   "pos_y": 1166.3942,
+   "scale": 3.0124886,
+   "radar": "de_poseidon_radar_tga_f3ba7cb5.png",
+   "display_name": "Poseidon"
+  },
+  "de_train": {
+   "pos_x": -2308.0,
+   "pos_y": 2078.0,
+   "scale": 4.082077,
+   "lower_max_z": -50.0,
+   "radar": "de_train_radar_psd.png",
+   "radar_lower": "de_train_lower_radar_psd.png",
+   "display_name": "Train"
+  },
+  "de_vertigo": {
+   "pos_x": -3168.0,
+   "pos_y": 1762.0,
+   "scale": 4.0,
+   "lower_max_z": 11700.0,
+   "radar": "de_vertigo_radar_psd.png",
+   "radar_lower": "de_vertigo_lower_radar_psd.png",
+   "display_name": "Vertigo"
+  },
+  "rush_001": {
+   "pos_x": 1744.0,
+   "pos_y": 7836.0,
+   "scale": 2.484375,
+   "radar": "rush_001_convoy_radar_tga.png",
+   "display_name": "Complex"
+  }
+ }
+}
