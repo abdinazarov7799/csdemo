@@ -59,6 +59,8 @@ GRENADE_TYPES = {
     "CIncendiaryGrenadeProjectile": "molotov",
     "CDecoyProjectile": "decoy",
 }
+# Upper bound of an effect's lifetime (smoke ~20 s, fire ~7 s, decoy ~15 s), in ticks.
+MAX_EFFECT_TICKS = {"smoke": 25 * 64, "molotov": 12 * 64, "decoy": 20 * 64}
 # A projectile entity id is reused by the engine; a gap this long starts a new throw.
 GRENADE_GAP_TICKS = 16
 
@@ -403,8 +405,10 @@ def _extract_grenades(p, _event, rounds: list[dict]) -> list[dict]:
             eid = r.get("entityid")
             seg = find_seg(eid, tick, gtype, thrower)
             end_tick = None
+            limit = tick + MAX_EFFECT_TICKS.get(gtype, 0)
             for e in ends:
-                if e.get("entityid") == eid and int(e["tick"]) >= tick:
+                # entity ids are reused: only an end event within the effect's max lifetime counts
+                if e.get("entityid") == eid and tick <= int(e["tick"]) <= limit:
                     end_tick = int(e["tick"]) if end_tick is None else min(end_tick, int(e["tick"]))
             path = []
             throw_tick = tick

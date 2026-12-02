@@ -114,6 +114,42 @@ def sighting_for_damage(starts: np.ndarray, i: int, lookback: int = SIGHT_LOOKBA
     return -1
 
 
+def spotted_update_interval(spotted: np.ndarray, default: int = 1) -> int:
+    """The game refreshes the spotted mask only every N ticks (~32 in the test
+    demos).  Estimate N as the most common gap between mask changes."""
+    gaps: list[int] = []
+    for j in range(spotted.shape[1]):
+        ch = np.flatnonzero(np.diff(spotted[:, j].astype(np.int64)) != 0)
+        if len(ch) > 1:
+            gaps.extend(np.diff(ch).tolist())
+    if not gaps:
+        return default
+    vals, counts = np.unique(np.asarray(gaps), return_counts=True)
+    return int(max(1, vals[np.argmax(counts)]))
+
+
+def estimate_first_sight(starts: np.ndarray, k: int, interval: int, lookback: int = SIGHT_LOOKBACK_TICKS) -> tuple[int, int]:
+    """(onset index, estimated first-sight index) for damage at index ``k``.
+
+    ``onset`` is where the spotted flag turned on.  Because the flag is only
+    refreshed every ``interval`` ticks, the enemy really became visible
+    somewhere in the ``interval`` ticks before it; we take the middle of that
+    gap.  If the flag turned on only after the damage (within one refresh), the
+    sighting is placed halfway between the previous refresh and the damage.
+    Returns (-1, -1) when no sighting is related to the damage.
+    """
+    onset = sighting_for_damage(starts, k, lookback)
+    if onset >= 0:
+        return onset, max(0, onset - interval // 2)
+    hi = min(len(starts) - 1, k + interval)
+    for q in range(k + 1, hi + 1):
+        if starts[q] >= 0:
+            onset = int(starts[q])
+            earliest = max(0, onset - interval)
+            return onset, min(k, (earliest + k) // 2)
+    return -1, -1
+
+
 def reaction_index(errors: np.ndarray, shot_mask: np.ndarray, move_deg: float = REACTION_MOVE_DEG) -> int | None:
     """First offset at which the crosshair moved ``move_deg`` towards the target
     (error dropped by that much versus offset 0) or a shot was fired."""
@@ -366,15 +402,19 @@ def compute_match_metrics(data: dict, td: TickData, events: dict) -> dict[str, A
 
     used_sightings: set[tuple[int, int, int]] = set()
     max_k = int(TTD_MAX_S * tr)
+    interval = spotted_update_interval(spotted) if len(td.ticks) else 1
     for d in bullet_hurts:
         i, j = pmap[d["attacker_steamid"]], pmap[d["victim_steamid"]]
         if i >= 64:
             continue
         k = td.idx(d["tick"])
-        s = sighting_for_damage(starts_for(i, j), k)
-        if s < 0 or (i, j, s) in used_sightings:
+        onset, s = estimate_first_sight(starts_for(i, j), k, interval)
+        if onset < 0 or (i, j, onset) in used_sightings:
             continue
-        used_sightings.add((i, j, s))
+        used_sightings.add((i, j, onset))
+        # never reach back into another round / before freeze end
+        rn = d["round"]
+        s = max(s, td.idx(rmap[rn]["freeze_end_tick"]))
         ttd_ticks = int(td.ticks[k]) - int(td.ticks[s])
         if ttd_ticks < 0 or ttd_ticks >= max_k:
             continue
@@ -634,4 +674,4 @@ def compute_match_metrics(data: dict, td: TickData, events: dict) -> dict[str, A
         m["_counts"] = {k: round(v, 3) for k, v in A.items() if v}
         m["_samples"] = {k: v for k, v in S.items() if v}
         out[sid] = m
-    return {"version": METRICS_VERSION, "players": out, "economy": economy}
+    return {"version": METRICS_VERSION, "players": out, "economy": economy, "spotted_interval_ticks": interval}

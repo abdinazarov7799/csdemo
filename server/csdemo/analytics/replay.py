@@ -93,9 +93,11 @@ def build_round_replay(td: TickData, data: dict, events: dict, rnd: dict, hz: in
         return local.get(s, -1)
 
     kills = []
-    for k, kp in zip(data["kills"], events.get("kill_positions", []), strict=False):
+    kpos = events.get("kill_positions", [])
+    for ki, k in enumerate(data["kills"]):
         if k["round"] != n:
             continue
+        kp = kpos[ki] if ki < len(kpos) and kpos[ki].get("tick") == k["tick"] else {}
         kills.append(
             {
                 "tick": k["tick"],
