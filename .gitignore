@@ -11,3 +11,6 @@ data/
 *.dem.gz
 *.dem.zst
 *.dem.bz2
+# Web
+web/node_modules/
+web/dist/
