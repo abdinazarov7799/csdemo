@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from ..commands import HLAE_PIXEL_FORMAT, ffmpeg_template_parts, render_template, video_filter
+from ..effects import rec_fps
 from ..media import mp4_complete
 from ..models import Batch, ClipSpec
 from .base import Backend, BatchOutcome, ProgressFn, Recorded, RecordedFn
@@ -81,22 +82,38 @@ class FakeBackend(Backend):
         return out
 
     def _record_clip(self, batch: Batch, c: ClipSpec, video: Path, take: Path, enc: list[str], on_progress: ProgressFn) -> None:
-        fps, w, h = batch.fps, batch.width, batch.height
+        # Like HLAE: with slow motion the game is recorded at more frames per game second.
+        fps, w, h = rec_fps(batch.fps, c.effects), batch.width, batch.height
         dur = self._duration(batch, c)
         total_frames = max(int(dur * fps), 1)
         ffmpeg = str(self.cfg.ffmpeg_exe)
         label = _drawtext_escape(f"clip {c.id} {c.player_name} R{c.round} {c.kind}")
         tick_expr = f"%{{eif\\:{c.start_tick}+n*{batch.tickrate}/{fps}\\:d}}"
         fsize = max(h // 20, 16)
+        e = c.effects
+        fx = ""
+        if e is not None:
+            fx = _drawtext_escape(f"hud {e.hud or self.cfg.hud} xray {int(e.xray)} speed {e.speed:g} {e.slowmo}")
         draw = (
             f"drawtext=text='csdemo FAKE {label}':x=40:y=40:fontsize={fsize}:fontcolor=white:box=1:boxcolor=black@0.6,"
             f"drawtext=text='tick {tick_expr} / {c.end_tick}  slot {c.spec_slot}':x=40:y={40 + fsize * 2}:"
             f"fontsize={fsize}:fontcolor=yellow:box=1:boxcolor=black@0.6"
         )
+        if fx:
+            draw += f",drawtext=text='{fx}':x=40:y={40 + fsize * 4}:fontsize={fsize}:fontcolor=white:box=1:boxcolor=black@0.6"
+        # the crosshair is the screen centre in a first-person POV (what the 9:16 crop follows)
+        draw += f",drawbox=x={w // 2 - 3}:y={h // 2 - 20}:w=6:h=40:color=lime@1:t=fill,drawbox=x={w // 2 - 20}:y={h // 2 - 3}:w=40:h=6:color=lime@1:t=fill"
+        # the kill feed corner (top right), kept visible by the vertical crop
+        draw += f",drawtext=text='KILLFEED {_drawtext_escape(c.player_name)}':x=w-tw-30:y=30:fontsize={fsize}:fontcolor=red:box=1:boxcolor=white@0.8"
+        for sw in e.pov_switches if e is not None else ():
+            a, b = (sw.from_tick - c.start_tick) / batch.tickrate, (sw.to_tick - c.start_tick) / batch.tickrate
+            draw += (f",drawtext=text='POV {_drawtext_escape(sw.name or sw.steamid)} slot {sw.slot}':x=40:y={40 + fsize * 6}:"
+                     f"fontsize={fsize}:fontcolor=cyan:box=1:boxcolor=black@0.7:enable='between(t,{a:.3f},{b:.3f})'")  # fmt: skip
         source = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-stats_period", "0.2", "-progress", "pipe:2",
                   "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}", "-t", f"{dur:.3f}",
                   "-vf", draw, "-f", "rawvideo", "-pix_fmt", HLAE_PIXEL_FORMAT, "pipe:1"]  # fmt: skip
-        parts = ffmpeg_template_parts(ffmpeg, video, enc, video_filter(c.orientation, w, h))
+        vf = video_filter(c.orientation if c.effects is None else "horizontal", w, h)
+        parts = ffmpeg_template_parts(ffmpeg, video, enc, vf)
         encoder = shlex.split(render_template(parts, ffmpeg_exe=ffmpeg, width=w, height=h, fps=fps))
 
         if self.cfg.record_audio:

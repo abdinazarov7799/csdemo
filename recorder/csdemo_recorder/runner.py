@@ -15,7 +15,9 @@ from .config import RecorderSettings
 from .demos import ensure_demo
 from .encoders import args_for
 from .guard import busy_reason
-from .media import finalize, probe
+from .commands import output_size
+from .effects import post_plan
+from .media import finalize, finalize_post, probe
 from .models import Batch
 from .preflight import run_preflight
 from .procs import ProcessRegistry
@@ -105,7 +107,7 @@ class Recorder:
 
         def on_recorded(r: Recorded) -> None:
             self.api.status(r.clip_id, "encoding", progress=0.92)
-            futures.append(pool.submit(self._deliver, r, enc_name, finished))
+            futures.append(pool.submit(self._deliver, r, enc_name, finished, batch, enc))
 
         try:
             outcome = self.backend.record_batch(batch, demo, work, enc, on_progress, on_recorded)
@@ -122,7 +124,8 @@ class Recorder:
         ok = [cid for cid, st in finished.items() if st == "done"]
         return f"match {batch.match_id}: {len(ok)}/{len(batch.clips)} clips done"
 
-    def _deliver(self, r: Recorded, encoder: str, finished: dict[int, str]) -> None:
+    def _deliver(self, r: Recorded, encoder: str, finished: dict[int, str], batch: Batch | None = None,
+                 enc: list[str] | None = None) -> None:  # fmt: skip
         cfg = self.cfg
         try:
             if cfg.result_mode == "register":
@@ -131,7 +134,17 @@ class Recorder:
             else:
                 # uploaded to the API; the local file is temporary (next to the raw video)
                 target = r.video.with_name(f"final_{r.clip_id}.mp4")
-            dest = finalize(str(cfg.ffmpeg_exe), r.video, r.wav, target, cfg.audio_bitrate)
+            spec = next((c for c in batch.clips if c.id == r.clip_id), None) if batch is not None else None
+            post = None
+            if spec is not None and spec.effects is not None:
+                ow, oh = output_size(spec.orientation, batch.width, batch.height)
+                post = post_plan(spec.effects, orientation=spec.orientation, in_w=batch.width, in_h=batch.height,
+                                 out_w=ow, out_h=oh, fps=batch.fps, start_tick=spec.start_tick, end_tick=spec.end_tick,
+                                 tickrate=batch.tickrate, has_audio=r.wav is not None)  # fmt: skip
+            if post is not None and post.graph:
+                dest = finalize_post(str(cfg.ffmpeg_exe), r.video, r.wav, target, post.graph, enc or [], cfg.audio_bitrate)
+            else:
+                dest = finalize(str(cfg.ffmpeg_exe), r.video, r.wav, target, cfg.audio_bitrate)
             info = probe(str(cfg.ffprobe_exe), dest)
             meta = {"duration_s": info["duration_s"], "width": info["width"], "height": info["height"], "encoder": encoder}
             self.api.status(r.clip_id, "encoding", progress=0.96)

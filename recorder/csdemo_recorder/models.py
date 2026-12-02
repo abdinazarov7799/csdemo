@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .effects import ClipEffects
+
 
 @dataclass(frozen=True)
 class ClipSpec:
@@ -14,6 +16,8 @@ class ClipSpec:
     orientation: str = "horizontal"
     round: int = 0
     kind: str = ""
+    # Phase 5 effects (None: an older server, phase-2 behaviour)
+    effects: ClipEffects | None = None
 
     def duration_s(self, tickrate: float) -> float:
         return max(self.end_tick - self.start_tick, 0) / tickrate
@@ -48,6 +52,7 @@ class Batch:
                 orientation=c.get("orientation") or "horizontal",
                 round=c.get("round") or 0,
                 kind=c.get("kind") or "",
+                effects=ClipEffects.from_api(c.get("options")),
             )
             for c in d["clips"]
         )
@@ -66,7 +71,10 @@ class Batch:
         )
 
     def total_seconds(self) -> float:
-        return sum(c.duration_s(self.tickrate) for c in self.clips)
+        """Game seconds to record, weighted by frames per game second (slow motion records more frames)."""
+        from .effects import rec_fps
+
+        return sum(c.duration_s(self.tickrate) * rec_fps(self.fps, c.effects) / self.fps for c in self.clips)
 
 
 @dataclass
