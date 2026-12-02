@@ -23,6 +23,9 @@ x-csdemo-env: &csdemo-env
   CSDEMO_MUSIC_MAX_MB: ${CSDEMO_MUSIC_MAX_MB:-30}
   CSDEMO_MONTAGE_X264_PRESET: ${CSDEMO_MONTAGE_X264_PRESET:-veryfast}
   CSDEMO_MONTAGE_CRF: ${CSDEMO_MONTAGE_CRF:-20}
+  # Ops hardening: resumable uploads (api serves them, the worker deletes abandoned ones).
+  CSDEMO_TUS_CHUNK_MB: ${CSDEMO_TUS_CHUNK_MB:-50}
+  CSDEMO_TUS_EXPIRE_HOURS: ${CSDEMO_TUS_EXPIRE_HOURS:-24}
 
 x-csdemo-volumes: &csdemo-volumes
   - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
@@ -30,8 +33,20 @@ x-csdemo-volumes: &csdemo-volumes
   - ${CSDEMO_CLIPS_PATH:-./data/clips}:/clips
 
 services:
+  # One-shot, runs as root: makes the bind-mounted data dirs writable for the
+  # unprivileged uid 10001 that api/worker/bot run as, then exits.
+  volumes-init:
+    build: ./server
+    user: "0:0"
+    command: ["true"]
+    restart: "no"
+    environment:
+      <<: *csdemo-env
+    volumes: *csdemo-volumes
+
   postgres:
-    image: postgres:16
+    # Keep the same major version in the backup service below (pg_dump must not be older).
+    image: postgres:16.15
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-csdemo}
@@ -68,12 +83,21 @@ services:
     build: ./server
     restart: unless-stopped
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
       <<: *csdemo-env
+      # Only the api migrates the schema (python -m csdemo.migrate before uvicorn);
+      # worker and bot wait until it is current.
+      CSDEMO_MIGRATE_ON_START: "true"
+      # X-Forwarded-Proto/For are trusted only from nginx (web's fixed address below).
+      FORWARDED_ALLOW_IPS: ${CSDEMO_WEB_IP:-172.30.231.10}
+      CSDEMO_DEBUG: ${CSDEMO_DEBUG:-false}
+      CSDEMO_BACKUP_DIR: /backups
       CSDEMO_CORS_ORIGINS: ${CSDEMO_CORS_ORIGINS:-}
       CSDEMO_RECORDER_TOKEN: ${RECORDER_TOKEN:-}
       CSDEMO_SESSION_SECRET: ${CSDEMO_SESSION_SECRET:-}
@@ -82,10 +106,16 @@ services:
       CSDEMO_AUTH_DISABLED: ${CSDEMO_AUTH_DISABLED:-false}
       CSDEMO_COOKIE_SECURE: ${CSDEMO_COOKIE_SECURE:-false}
       CSDEMO_TELEGRAM_BOT_USERNAME: ${CSDEMO_TELEGRAM_BOT_USERNAME:-}
-    volumes: *csdemo-volumes
+    volumes:
+      - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
+      - ${CSDEMO_ARCHIVE_PATH:-./data/archive}:/archive
+      - ${CSDEMO_CLIPS_PATH:-./data/clips}:/clips
+      # read-only: /api/health reports the newest backup and free space there
+      - ${CSDEMO_BACKUP_PATH:-./data/backups}:/backups:ro
     ports:
-      # The recorder uses the API too (claim jobs, download demos, upload clips).
-      - "${CSDEMO_API_PORT:-8000}:8000"
+      # The Windows recorder uses the API directly (claim jobs, download demos,
+      # upload clips) via Docker Desktop's localhost forwarding. Not on the LAN.
+      - "127.0.0.1:${CSDEMO_API_PORT:-8000}:8000"
 
   # Demo parsing, clip preparation and archive retention (arq, queue csdemo:parse).
   worker:
@@ -93,6 +123,8 @@ services:
     restart: unless-stopped
     command: ["arq", "csdemo.worker.WorkerSettings"]
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -107,6 +139,8 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "csdemo.bot"]
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -153,7 +187,57 @@ services:
     depends_on:
       - api
     ports:
-      - "${CSDEMO_WEB_PORT:-8080}:80"
+      # Local access on this PC only; friends come in through the Cloudflare Tunnel.
+      - "127.0.0.1:${CSDEMO_WEB_PORT:-8080}:8080"
+    networks:
+      default:
+        # Fixed so that the api can trust forwarded headers from nginx only.
+        ipv4_address: ${CSDEMO_WEB_IP:-172.30.231.10}
+
+  # Daily pg_dump -Fc to the HDD at CSDEMO_BACKUP_TIME (local time of CSDEMO_TZ),
+  # keeps CSDEMO_BACKUP_KEEP_DAYS days. A backup missed while the PC was off runs
+  # at the next start. Restore: see UYDA_ISHGA_TUSHIRISH.md (ops/backup/restore.sh).
+  backup:
+    image: postgres:16.15
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: []
+    command: ["/scripts/backup-loop.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-csdemo}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-csdemo}
+      TZ: ${CSDEMO_TZ:-Asia/Tashkent}
+      BACKUP_DIR: /backups
+      BACKUP_TIME: ${CSDEMO_BACKUP_TIME:-04:00}
+      KEEP_DAYS: ${CSDEMO_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./ops/backup:/scripts:ro
+      - ${CSDEMO_BACKUP_PATH:-./data/backups}:/backups
+
+  # Optional Cloudflare Tunnel (outbound only, no open ports on the router):
+  #   docker compose --profile tunnel up -d
+  # Public hostname -> service http://web:8081 (nginx's tunnel listener, which
+  # trusts cloudflared's X-Forwarded-Proto/CF-Connecting-IP). See UYDA_ISHGA_TUSHIRISH.md.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    depends_on:
+      - web
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}  # from the Zero Trust dashboard
+
+networks:
+  default:
+    ipam:
+      config:
+        # Change both values in .env if this collides with your LAN/VPN.
+        - subnet: ${CSDEMO_DOCKER_SUBNET:-172.30.231.0/24}
 
 volumes:
   steam-gc-state:

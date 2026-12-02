@@ -57,6 +57,13 @@ export function createServer(service, { token = '' } = {}) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 8090);
+  // With bot credentials the service can act as that Steam account: never run it
+  // without the shared token (the api sends it as CSDEMO_STEAM_GC_TOKEN).
+  if (process.env.STEAM_BOT_USERNAME && !process.env.STEAM_GC_TOKEN) {
+    console.error('steam-gc: STEAM_BOT_USERNAME is set but STEAM_GC_TOKEN is empty - refusing to start. '
+      + 'Set STEAM_GC_TOKEN in .env (e.g. openssl rand -hex 32).');
+    process.exit(78);
+  }
   const service = new GcService(process.env);
   const server = createServer(service, { token: process.env.STEAM_GC_TOKEN || '' });
   server.listen(port, process.env.HOST || '0.0.0.0', () => {
