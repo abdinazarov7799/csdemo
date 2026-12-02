@@ -269,3 +269,86 @@ def test_retrying_a_failed_import_keeps_its_owner(client):
     with get_sessionmaker()() as s:
         row = s.get(ImportJob, job.id)
         assert (row.owner, row.source, row.status) == (ALICE, "url", "pending")
+
+
+# --------------------------------------------------------------------------- low: retention / queue
+
+
+def _expire_archive(mid):
+    from datetime import datetime, timedelta, timezone
+
+    from csdemo.api.db import get_sessionmaker
+    from csdemo.api.models_clips import DemoArchive
+
+    with get_sessionmaker()() as s:
+        a = s.get(DemoArchive, mid)
+        a.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        s.commit()
+        return a.path
+
+
+def _set_clip(cid, **fields):
+    from csdemo.api.db import get_sessionmaker
+    from csdemo.api.models_clips import Clip
+
+    with get_sessionmaker()() as s:
+        c = s.get(Clip, cid)
+        for k, v in fields.items():
+            setattr(c, k, v)
+        s.commit()
+
+
+def test_cleanup_keeps_demos_with_recent_clips(client):
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+
+    from csdemo.archive import cleanup_expired_archives
+
+    mid = upload(client)
+    path = _expire_archive(mid)
+    hid = client.get(f"/api/matches/{mid}").json()["highlights"][0]["id"]
+    cid = client.post(f"/api/highlights/{hid}/clip", json={}).json()["id"]
+    _set_clip(cid, status="failed")  # not active any more, but requested a moment ago
+    assert cleanup_expired_archives() == 0 and Path(path).exists()
+    _set_clip(cid, created_at=datetime.now(timezone.utc) - timedelta(hours=1))
+    assert cleanup_expired_archives() == 1 and not Path(path).exists()
+
+
+def test_queued_clips_older_than_max_days_fail(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from csdemo.clips.service import fail_overdue_queued_clips
+
+    mid = upload(client)
+    hid = client.get(f"/api/matches/{mid}").json()["highlights"][0]["id"]
+    cid = client.post(f"/api/highlights/{hid}/clip", json={}).json()["id"]
+    assert fail_overdue_queued_clips() == []
+    _set_clip(cid, created_at=datetime.now(timezone.utc) - timedelta(days=7, minutes=1))
+    assert fail_overdue_queued_clips() == [cid]
+    c = client.get(f"/api/clips/{cid}").json()
+    assert c["status"] == "failed" and "7 days" in c["error"]
+
+
+def test_orphaned_queued_clips_are_not_requeued_forever(client):
+    from datetime import datetime, timedelta, timezone
+
+    from csdemo.clips.service import MAX_CLIP_REQUEUES, orphaned_queued_clips
+
+    mid = upload(client)
+    hid = client.get(f"/api/matches/{mid}").json()["highlights"][0]["id"]
+    cid = client.post(f"/api/highlights/{hid}/clip", json={}).json()["id"]
+    assert client.get(f"/api/clips/{cid}").json()["status"] == "queued"
+    now = datetime.now(timezone.utc)
+    _set_clip(cid, prepared=True, updated_at=now - timedelta(hours=1))
+    assert orphaned_queued_clips(now=now) == [cid]
+    assert orphaned_queued_clips(now=now) == []  # counted and touched: not again right away
+    assert orphaned_queued_clips(now=now + timedelta(minutes=15)) == []  # the interval doubles (20 min)
+    assert orphaned_queued_clips(now=now + timedelta(minutes=21)) == [cid]
+    t, n = now + timedelta(minutes=21), 2
+    while n < MAX_CLIP_REQUEUES:
+        t += timedelta(hours=7)
+        assert orphaned_queued_clips(now=t) == [cid]
+        n += 1
+    assert orphaned_queued_clips(now=t + timedelta(hours=7)) == []
+    c = client.get(f"/api/clips/{cid}").json()
+    assert c["status"] == "failed" and "re-queues" in c["error"]

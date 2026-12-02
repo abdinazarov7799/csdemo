@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from csdemo import queue
+from csdemo.archive import lock_archive
 from csdemo.clips.service import archive_of, clip_dict, clip_file_path, iso, prepare_clips
 
 from .auth import User, current_user
@@ -69,7 +70,8 @@ async def request_clip(
     match = db.get(Match, h.match_id)
     if match is None or match.status != "parsed":
         raise HTTPException(409, "match is not parsed")
-    if archive_of(db, h.match_id) is None:
+    # row lock until commit: the retention cleanup cannot delete the demo between this check and the insert
+    if lock_archive(db, h.match_id) is None:
         raise HTTPException(409, "the demo of this match is not archived any more, clips cannot be recorded")
 
     effects = body.effects or Effects()

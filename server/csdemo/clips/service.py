@@ -17,6 +17,10 @@ log = logging.getLogger("csdemo.clips")
 
 # A clip is claimed at most this many times (timeouts, crashes, recorder restarts).
 MAX_CLIP_ATTEMPTS = 3
+# A queued clip whose video job got lost is re-enqueued with a growing interval
+# (10 min, 20, 40, ... at most 6 h) and at most this many times.
+MAX_CLIP_REQUEUES = 50
+MAX_REQUEUE_INTERVAL_S = 6 * 3600
 
 
 def aware(d: datetime | None) -> datetime | None:
@@ -227,16 +231,53 @@ def unprepared_matches(older_than_s: float = 120) -> list[int]:
         return sorted({c.match_id for c in rows if aware(c.created_at) < limit})
 
 
-def orphaned_queued_clips(older_than_s: float = 600) -> list[int]:
-    """Prepared clips still queued without any update for a while.
+def fail_overdue_queued_clips(now: datetime | None = None) -> list[int]:
+    """Clips still queued after CSDEMO_CLIP_QUEUE_MAX_DAYS fail (their demo archive is then released)."""
+    from csdemo.api.db import get_sessionmaker
+
+    days = get_settings().clip_queue_max_days
+    if days <= 0:
+        return []
+    now = now or datetime.now(timezone.utc)
+    limit = now - timedelta(days=days)
+    failed = []
+    with get_sessionmaker()() as s:
+        for c in s.scalars(select(Clip).where(Clip.status == "queued", Clip.created_at < limit).with_for_update()).all():
+            c.status = "failed"
+            c.error = (f"waited more than {days:g} days in the queue without being recorded "
+                       "(was the recorder PC off?); request the clip again")  # fmt: skip
+            c.finished_at = now
+            failed.append(c.id)
+        s.commit()
+    return failed
+
+
+def orphaned_queued_clips(older_than_s: float = 600, now: datetime | None = None) -> list[int]:
+    """Prepared clips still queued without any update for a while: returns the ids to re-enqueue.
 
     Their video job may have expired in Redis (arq drops jobs not started within
     a day, e.g. while the recorder PC was off) or been lost; re-enqueueing is
-    safe because claims are atomic and the job id is per clip.
+    safe because claims are atomic and the job id is per clip. Each re-enqueue is
+    counted (and touches updated_at): the interval doubles up to 6 h and after
+    MAX_CLIP_REQUEUES the clip fails instead of being re-queued forever.
     """
     from csdemo.api.db import get_sessionmaker
 
-    limit = datetime.now(timezone.utc) - timedelta(seconds=older_than_s)
+    now = now or datetime.now(timezone.utc)
+    out = []
     with get_sessionmaker()() as s:
-        rows = s.scalars(select(Clip).where(Clip.status == "queued", Clip.prepared.is_(True))).all()
-        return [c.id for c in rows if aware(c.updated_at) < limit]
+        rows = s.scalars(select(Clip).where(Clip.status == "queued", Clip.prepared.is_(True)).with_for_update()).all()
+        for c in rows:
+            n = c.requeues or 0
+            wait = min(older_than_s * (2 ** min(n, 20)), max(MAX_REQUEUE_INTERVAL_S, older_than_s))
+            if aware(c.updated_at) >= now - timedelta(seconds=wait):
+                continue
+            if n >= MAX_CLIP_REQUEUES:
+                c.status, c.error = "failed", f"the recorder never picked the clip up ({n} re-queues)"
+                c.finished_at = now
+                continue
+            c.requeues = n + 1
+            c.updated_at = now
+            out.append(c.id)
+        s.commit()
+    return out

@@ -61,6 +61,8 @@ class Clip(Base):
     error: Mapped[str | None] = mapped_column(Text)
     recorder_id: Mapped[str | None] = mapped_column(String(64))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # Times housekeeping re-enqueued it while queued (lost video job); capped.
+    requeues: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Visible to the other allowlisted users (the friends feed); default private.
     shared: Mapped[bool] = mapped_column(default=False, server_default=false())
 

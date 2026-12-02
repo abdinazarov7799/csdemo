@@ -153,7 +153,7 @@ def resolve_kills(s: Session, segs: list[SegmentIn]) -> list[SegmentIn]:
 
 
 def create_job(s: Session, body: JobIn, user_steamid: str | None) -> RenderJob:
-    from csdemo.clips.service import archive_of
+    from csdemo.archive import lock_archive
 
     match_ids = sorted({seg.match_id for seg in body.segments})
     matches = {m.id: m for m in s.scalars(select(Match).where(Match.id.in_(match_ids))).all()}
@@ -163,7 +163,7 @@ def create_job(s: Session, body: JobIn, user_steamid: str | None) -> RenderJob:
             raise JobError(404, f"match {mid} not found")
         if m.status != "parsed":
             raise JobError(409, f"match {mid} is not parsed")
-        if archive_of(s, mid) is None:
+        if lock_archive(s, mid) is None:  # locked until commit (retention cleanup race)
             raise JobError(409, f"the demo of match {mid} is not archived any more, it cannot be recorded")
     tickrate_of = {mid: float(matches[mid].tickrate or 64) for mid in match_ids}
     players = {

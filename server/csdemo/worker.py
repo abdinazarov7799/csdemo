@@ -57,6 +57,9 @@ async def housekeeping(ctx) -> None:
     failed = await asyncio.to_thread(service.fail_stale_clips)
     if failed:
         log.warning("clips timed out: %s", failed)
+    overdue = await asyncio.to_thread(service.fail_overdue_queued_clips)
+    if overdue:
+        log.warning("clips waited too long in the queue and failed: %s", overdue)
     for mid in await asyncio.to_thread(service.unprepared_matches):
         await queue.enqueue_prepare(mid)
     for cid in await asyncio.to_thread(service.orphaned_queued_clips):
