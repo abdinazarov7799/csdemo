@@ -20,8 +20,9 @@ async def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = get_bot_settings()
     if not s.telegram_bot_token:
-        logging.error("TELEGRAM_BOT_TOKEN is not set")
-        return 2
+        # Idle instead of exiting so `restart: unless-stopped` does not spin.
+        logging.error("TELEGRAM_BOT_TOKEN is not set; the bot is idle (clips are not sent to Telegram)")
+        await asyncio.Event().wait()
     if not queue.enabled():
         logging.error("CSDEMO_REDIS_URL is not set")
         return 2
