@@ -65,7 +65,9 @@ def demo_file(match_id: int, db: Session = Depends(get_db)):
     a = archive_of(db, match_id)
     if a is None:
         raise HTTPException(404, "demo not archived")
-    return FileResponse(a.path, media_type="application/zstd", filename=Path(a.path).name)
+    path = a.path
+    db.close()  # release the pooled connection before the (long) download streams
+    return FileResponse(path, media_type="application/zstd", filename=Path(path).name)
 
 
 class StatusIn(BaseModel):
@@ -138,6 +140,7 @@ async def upload_file(
     db: Session = Depends(get_db),
 ) -> dict:
     c = _clip(db, clip_id)
+    db.commit()  # release the pooled connection while the body streams in (c stays loaded)
     settings = get_settings()
     settings.clips_dir.mkdir(parents=True, exist_ok=True)
     name = f"clip_{c.id}.mp4"

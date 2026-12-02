@@ -154,6 +154,10 @@ def clip_file(clip_id: int, download: bool = False, db: Session = Depends(get_db
         raise HTTPException(404, "clip file not available")
     # FileResponse answers Range requests with 206 (seeking in <video>).
     name = f"csdemo_{c.match_id}_r{c.round}_{c.kind}_{c.id}.mp4"
+    # A yield dependency keeps its session until the response is finished, and
+    # browsers keep <video> range streams open: release the connection now or a
+    # gallery of videos exhausts the pool.
+    db.close()
     return FileResponse(
         path,
         media_type="video/mp4",
