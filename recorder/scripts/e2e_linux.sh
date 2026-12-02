@@ -63,3 +63,7 @@ RECORDER_FAKE_MAX_SECONDS="${E2E_FAKE_MAX_SECONDS:-}" RECORDER_ENV_FILE=/dev/nul
 for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$API_PORT/api/health" >/dev/null && break; sleep 0.5; done
 E2E_DIR="$E2E" API="http://127.0.0.1:$API_PORT" TG="http://127.0.0.1:$TG_PORT" CLIPS="$CLIPS" DEMO="$DEMO" \
   "$SPY" "$ROOT/recorder/scripts/e2e_drive.py"
+if [ -n "${E2E_KEEP:-}" ]; then
+  echo "E2E_KEEP: stack keeps running (API http://127.0.0.1:$API_PORT); stop with Ctrl+C / kill $$"
+  wait
+fi
