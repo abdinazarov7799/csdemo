@@ -26,7 +26,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(res.status, msg);
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { headers: { Accept: "application/json" }, signal });

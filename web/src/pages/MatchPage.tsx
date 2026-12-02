@@ -9,6 +9,7 @@ import { RoundTimeline } from "../components/RoundTimeline";
 import { Scoreboard } from "../components/Scoreboard";
 import { ErrorState, Loading, NotFound, isNotFound } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
+import { MatchTabs, type MatchTab } from "../components/analytics/MatchTabs";
 import { mapName, normalizePercents } from "../lib/format";
 
 export default function MatchPage() {
@@ -26,6 +27,7 @@ export default function MatchPage() {
     refetchInterval: (query) => (query.state.data && isPending(query.state.data.status) ? 2000 : false),
   });
 
+  const tab = (params.get("tab") ?? "overview") as MatchTab;
   const selectedRound = params.get("round") ? Number(params.get("round")) : null;
   const hlParam = params.get("hl") ? Number(params.get("hl")) : null;
   const match = q.data;
@@ -99,39 +101,46 @@ export default function MatchPage() {
         </div>
       </header>
 
-      <section className="panel">
-        <h2 className="section-title">Natijalar jadvali</h2>
-        <Scoreboard teams={match.teams} players={players} />
-      </section>
-
-      <section className="panel">
-        <h2 className="section-title">Raundlar</h2>
-        <RoundTimeline match={match} selected={selectedRound} onSelect={selectRound} />
-      </section>
-
-      <div className="match-columns">
-        <section className="panel" ref={feedRef} id="killfeed">
-          <h2 className="section-title">Kill-feed</h2>
-          {round ? (
-            <KillFeed
-              match={match}
-              round={round}
-              focusSteamid={activeHl && activeHl.round === round.number ? activeHl.steamid : null}
-              onStep={(d) => selectRound(round.number + d)}
-            />
-          ) : (
-            <div className="state">
-              <span className="muted">Kill-feed'ni ko'rish uchun yuqoridagi raundni tanlang</span>
-            </div>
-          )}
-        </section>
+      <MatchTabs
+        match={match}
+        tab={tab}
+        initialRound={params.get("rr") ? Number(params.get("rr")) : null}
+        onTab={(t) => setParams(t === "overview" ? {} : { tab: t }, { replace: true })}
+      >
         <section className="panel">
-          <h2 className="section-title">
-            Highlight'lar <span className="count">{match.highlights.length}</span>
-          </h2>
-          <Highlights items={match.highlights} activeId={activeHl?.id ?? null} onPick={pickHighlight} />
+          <h2 className="section-title">Natijalar jadvali</h2>
+          <Scoreboard teams={match.teams} players={players} />
         </section>
-      </div>
+
+        <section className="panel">
+          <h2 className="section-title">Raundlar</h2>
+          <RoundTimeline match={match} selected={selectedRound} onSelect={selectRound} />
+        </section>
+
+        <div className="match-columns">
+          <section className="panel" ref={feedRef} id="killfeed">
+            <h2 className="section-title">Kill-feed</h2>
+            {round ? (
+              <KillFeed
+                match={match}
+                round={round}
+                focusSteamid={activeHl && activeHl.round === round.number ? activeHl.steamid : null}
+                onStep={(d) => selectRound(round.number + d)}
+              />
+            ) : (
+              <div className="state">
+                <span className="muted">Kill-feed'ni ko'rish uchun yuqoridagi raundni tanlang</span>
+              </div>
+            )}
+          </section>
+          <section className="panel">
+            <h2 className="section-title">
+              Highlight'lar <span className="count">{match.highlights.length}</span>
+            </h2>
+            <Highlights items={match.highlights} activeId={activeHl?.id ?? null} onPick={pickHighlight} />
+          </section>
+        </div>
+      </MatchTabs>
     </div>
   );
 }

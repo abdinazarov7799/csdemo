@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { Player, Team } from "../api/types";
 import { ratingClass } from "../lib/format";
 
@@ -100,7 +101,7 @@ function TeamTable({ team, players, sort, onSort }: {
                 {COLS.map((c) =>
                   c.key === "name" ? (
                     <td key={c.key} className="name-col">
-                      <span className="player-name ellipsis" title={p.name}>{p.name}</span>
+                      <Link to={`/players/${encodeURIComponent(p.steamid)}`} className="player-name ellipsis" title={p.name}>{p.name}</Link>
                     </td>
                   ) : (
                     <td key={c.key} className={`c num${c.group ? " mk" : ""} ${c.cls?.(p) ?? ""}${sort.key === c.key ? " sorted" : ""}`}>
