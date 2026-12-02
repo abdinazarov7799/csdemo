@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getMatch, isPending, uploadDemo, type UploadHandle } from "../api/client";
+import { getMatch, isPending, type UploadHandle } from "../api/client";
+import { unfinishedUploads, uploadDemoResumable } from "../api/resumable";
 import { statusLabel } from "../lib/format";
 import { UploadIcon } from "./Icons";
 
@@ -10,7 +11,7 @@ const ACCEPT_RE = /\.(dem|gz|zst|bz2)$/i;
 
 type Phase =
   | { kind: "idle" }
-  | { kind: "uploading"; file: File; progress: number }
+  | { kind: "uploading"; file: File; progress: number; resumed?: boolean; retry?: number }
   | { kind: "processing"; file: File; matchId: number; status: string }
   | { kind: "error"; file?: File; message: string };
 
@@ -25,8 +26,19 @@ export function UploadBox() {
   const inputRef = useRef<HTMLInputElement>(null);
   const handleRef = useRef<UploadHandle | null>(null);
   const qc = useQueryClient();
+  const [unfinished, setUnfinished] = useState<string[]>([]);
 
-  useEffect(() => () => handleRef.current?.abort(), []);
+  // Leaving the page pauses the upload (no terminate): it can be resumed later.
+  useEffect(
+    () => () => {
+      const h = handleRef.current;
+      if (h) (h.pause ?? h.abort)();
+    },
+    [],
+  );
+  useEffect(() => {
+    unfinishedUploads().then((u) => setUnfinished(u.map((x) => x.filename)));
+  }, []);
 
   const matchId = phase.kind === "processing" ? phase.matchId : null;
   const poll = useQuery({
@@ -49,16 +61,24 @@ export function UploadBox() {
       return;
     }
     setPhase({ kind: "uploading", file, progress: 0 });
-    const h = uploadDemo(file, (p) =>
-      setPhase((cur) => (cur.kind === "uploading" ? { ...cur, progress: p } : cur)),
-    );
+    setUnfinished((u) => u.filter((n) => n !== file.name));
+    const upd = (patch: Partial<Extract<Phase, { kind: "uploading" }>>) =>
+      setPhase((cur) => (cur.kind === "uploading" ? { ...cur, ...patch } : cur));
+    const h = uploadDemoResumable(file, {
+      onProgress: (p) => upd({ progress: p, retry: undefined }),
+      onResume: (resumed) => upd({ resumed }),
+      onRetry: (n) => upd({ retry: n }),
+    });
     handleRef.current = h;
     h.promise
       .then((res) => {
         setPhase({ kind: "processing", file, matchId: res.match_id, status: res.status });
         qc.invalidateQueries({ queryKey: ["matches"] });
       })
-      .catch((e: Error) => setPhase({ kind: "error", file, message: e.message }))
+      .catch((e: Error & { status?: number }) => {
+        if (e.status === -1) setPhase({ kind: "idle" });
+        else setPhase({ kind: "error", file, message: e.message });
+      })
       .finally(() => {
         handleRef.current = null;
       });
@@ -115,6 +135,12 @@ export function UploadBox() {
               {Math.round(phase.progress * 100)}% · {formatSize(phase.file.size)}
             </span>
           </div>
+          {phase.resumed && <p className="muted small">Oldingi yuklash to'xtagan joyidan davom ettirilmoqda</p>}
+          {phase.retry != null && (
+            <p className="muted small" role="status">
+              Aloqa uzildi, qayta ulanmoqda (urinish {phase.retry})…
+            </p>
+          )}
           <div
             className="progress"
             role="progressbar"
@@ -154,9 +180,23 @@ export function UploadBox() {
       )}
 
       {phase.kind === "error" && (
-        <p className="error-text" role="alert">
-          {phase.file ? `${phase.file.name}: ` : ""}
-          {phase.message}
+        <div className="upload-progress">
+          <p className="error-text" role="alert">
+            {phase.file ? `${phase.file.name}: ` : ""}
+            {phase.message}
+          </p>
+          {phase.file && ACCEPT_RE.test(phase.file.name) && (
+            <button type="button" className="btn btn-sm" onClick={() => start(phase.file!)}>
+              Davom ettirish
+            </button>
+          )}
+        </div>
+      )}
+
+      {phase.kind === "idle" && unfinished.length > 0 && (
+        <p className="muted small" data-testid="upload-unfinished">
+          Tugallanmagan yuklash: {unfinished.join(", ")}. Shu faylni qayta tanlang — yuklash to'xtagan joyidan davom
+          etadi.
         </p>
       )}
     </section>
