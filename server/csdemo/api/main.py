@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from csdemo import queue
-from csdemo.decompress import sniff
 from csdemo.importer.api import router as imports_router
 
 from . import clips as clips_api
@@ -26,14 +25,17 @@ from .analytics import router as analytics_router
 from .auth import current_user
 from .auth import router as auth_router
 from .config import get_settings
+from .guard import UploadGuardMiddleware
+from .health import router as health_router
+from .uploads import router as uploads_router
 from .db import get_db, get_sessionmaker, init_db
 from .ingest import process_match
+from .intake import accept_demo, check_filename
 from .models import Highlight, Kill, Match, MatchPlayer, Round
 from .players import router as players_router
 
 log = logging.getLogger("csdemo.api")
 
-ALLOWED_SUFFIXES = (".dem", ".dem.gz", ".dem.zst", ".dem.bz2", ".gz", ".zst", ".bz2")
 UPLOAD_CHUNK = 1 << 20
 
 
@@ -83,7 +85,9 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="csdemo", version="0.1.0", lifespan=lifespan)
+    docs = {} if settings.debug else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="csdemo", version="0.1.0", lifespan=lifespan, **docs)
+    app.add_middleware(UploadGuardMiddleware)  # auth + size caps before request bodies are read
     if settings.cors_origins.strip():
         app.add_middleware(
             CORSMiddleware,
@@ -100,15 +104,12 @@ def create_app() -> FastAPI:
     app.include_router(analytics_router)  # phase 4: replay / heatmap / duels / metrics / maps
     app.include_router(players_router)  # phase 4: player profiles
     app.include_router(montage_api.router)  # phase 5: montage / narezka / full round, music
+    app.include_router(health_router)  # ops: /api/health (db, redis, disks, last backup)
+    app.include_router(uploads_router)  # ops: resumable tus uploads /api/uploads/
     return app
 
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
-
-
-@router.get("/health")
-def health() -> dict:
-    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- upload
@@ -117,10 +118,10 @@ def health() -> dict:
 
 @router.post("/demos")
 async def upload_demo(file: UploadFile, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
+    # Authentication and the size limit are enforced before the body is read by
+    # guard.UploadGuardMiddleware; big files should use the resumable /api/uploads/.
     settings = get_settings()
-    fname = Path(file.filename or "demo.dem").name
-    if not fname.lower().endswith(ALLOWED_SUFFIXES):
-        raise HTTPException(400, "expected a .dem, .dem.gz, .dem.zst or .dem.bz2 file")
+    fname = check_filename(file.filename)
 
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     dest = settings.upload_dir / f"{uuid.uuid4().hex}.upload"
@@ -135,30 +136,10 @@ async def upload_demo(file: UploadFile, background: BackgroundTasks, db: Session
                     raise HTTPException(413, f"file larger than {settings.max_upload_mb} MB")
                 sha.update(chunk)
                 out.write(chunk)
-        if size == 0:
-            raise HTTPException(400, "empty file")
-        if sniff(dest) == "unknown":
-            raise HTTPException(400, "not a CS2 demo or a supported compressed demo")
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
-
-    digest = sha.hexdigest()
-    existing = db.scalars(
-        select(Match).where(Match.demo_sha256 == digest, Match.status != "failed").order_by(Match.id)
-    ).first()
-    if existing is not None:
-        dest.unlink(missing_ok=True)
-        return {"match_id": existing.id, "status": existing.status}
-
-    match = Match(status="queued", original_filename=fname[:255], demo_sha256=digest, upload_path=str(dest))
-    db.add(match)
-    db.commit()
-    if queue.enabled():
-        await queue.enqueue_parse(match.id)
-    else:
-        background.add_task(process_match, match.id)
-    return {"match_id": match.id, "status": "queued"}
+    return await accept_demo(db, dest, fname, sha.hexdigest(), background)
 
 
 # --------------------------------------------------------------------------- matches

@@ -5,6 +5,8 @@ Base: `/api`. JSON. All ids are integers unless noted. Ticks are CS2 demo ticks 
 ## POST /api/demos  (multipart, field `file`)
 Accepts .dem, .dem.gz, .dem.zst, .dem.bz2. Returns `{ "match_id": int, "status": "queued" | "parsed" | "failed" }`.
 For MVP parsing may run inline or in a background task.
+The session is checked and the size capped (`CSDEMO_MAX_UPLOAD_MB`) before the body is read (401/413 at once).
+Behind nginx this route takes at most 100 MB (Cloudflare's limit); the web UI uses the resumable upload below.
 
 ## GET /api/matches
 `[{ "id", "map", "played_at" (ISO or null), "uploaded_at", "score_t", "score_ct", "team1_name", "team2_name", "team1_score", "team2_score", "rounds", "status", "duration_s" }]`  newest first.
@@ -33,7 +35,38 @@ For MVP parsing may run inline or in a background task.
     "assister_name"|null, "weapon", "headshot": bool, "wallbang": bool, "through_smoke": bool, "noscope": bool, "attacker_blind": bool,
     "distance_m": float|null }]`
 
-## GET /api/health -> {"ok": true}
+## GET /api/health  (public; details for the admin only)
+`{ "ok": bool, "status": "ok"|"warn"|"fail", "checks": { "db": {ok}, "redis": {ok}, "disk": {ok}, "backup": {ok} } }`.
+HTTP 503 when the database or Redis is down ("fail"); "warn" = a disk below `CSDEMO_HEALTH_MIN_FREE_GB` (20)
+or the newest backup older than `CSDEMO_BACKUP_MAX_AGE_HOURS` (36) / missing. For the admin (session cookie) the
+checks carry details and a `time`:
+`db: {ok, latency_ms | error}`, `redis: {ok, configured, latency_ms | error}`,
+`disk: {data|archive|clips|backup: {ok, path, free_gb, total_gb, used_pct}}`,
+`backup: {ok, configured, last_at (ISO|null), age_hours, file, size_mb, count}`.
+
+## Resumable uploads: tus 1.0.0 under /api/uploads/ (core + creation + termination + expiration)
+Protocol: https://tus.io/protocols/resumable-upload — every request needs `Tus-Resumable: 1.0.0` (else 412) and a session.
+- `OPTIONS /api/uploads/` → 204, `Tus-Version`, `Tus-Extension: creation,termination,expiration`, `Tus-Max-Size`
+  (= `CSDEMO_MAX_UPLOAD_MB`), `X-Csdemo-Chunk-Max` (bytes per PATCH, `CSDEMO_TUS_CHUNK_MB`, default 50 MB).
+- `POST /api/uploads/` with `Upload-Length` and `Upload-Metadata: filename <base64>` (no body) → 201, `Location: /api/uploads/{id}`,
+  `Upload-Expires`. Errors: 400 (bad name/length, deferred length, body), 413 (too large), 429 (more than
+  `CSDEMO_TUS_MAX_OPEN_PER_USER` = 5 unfinished uploads), 507 (disk would drop below `CSDEMO_UPLOAD_MIN_FREE_MB`).
+- `HEAD /api/uploads/{id}` → 200 `Upload-Offset`, `Upload-Length`, `Cache-Control: no-store` (+ the match headers once complete).
+- `PATCH /api/uploads/{id}`, `Content-Type: application/offset+octet-stream`, `Upload-Offset` = current offset, body ≤ chunk max
+  → 204 `Upload-Offset`. 409 offset mismatch, 415 content type, 413 chunk too large, 400 data beyond `Upload-Length` or
+  first bytes are not a (compressed) CS2 demo (the upload is then deleted), 423 another PATCH still running after 15 s.
+  A chunk interrupted by a disconnect keeps the bytes that arrived; the client resumes from `HEAD`'s offset.
+  The PATCH that completes the upload runs the same intake as `POST /api/demos` (validation, sha256 dedupe, parse queue)
+  and answers with `X-Csdemo-Match-Id` and `X-Csdemo-Match-Status`.
+- `DELETE /api/uploads/{id}` → 204 (termination).
+- `GET /api/uploads/{id}` → `{id, filename, length, offset, match_id|null, status}` (csdemo extension).
+- Uploads are owned by their creator (others get 404). Unfinished uploads idle for `CSDEMO_TUS_EXPIRE_HOURS` (24) are
+  deleted by the worker (hourly cron).
+- `GET /api/uploads/_auth` → 204 with a session, else 401 (used by nginx `auth_request` before it accepts an upload body).
+
+## Request bodies (all /api routes)
+Ordinary JSON bodies are capped at 2 MB (nginx: 1 MB). /api/internal/ is not reachable through nginx (404);
+the recorder uses the api port directly. FastAPI's /docs, /redoc and /openapi.json exist only with `CSDEMO_DEBUG=true`.
 
 ## Phase 4 (analytics) — see server/csdemo/api/{analytics,players}.py, server/docs/metrics.md
 - `GET /api/matches/{id}/replay` → index `{available, status, error, hz, map, rounds:[{round,json_bytes,gzip_bytes}]}`

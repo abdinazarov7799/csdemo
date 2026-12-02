@@ -59,7 +59,10 @@ export function getKills(id: number, round: number, signal?: AbortSignal): Promi
 
 export interface UploadHandle {
   promise: Promise<UploadResponse>;
+  /** Cancel (a resumable upload is also deleted on the server). */
   abort: () => void;
+  /** Stop without deleting (resumable uploads only; default: abort). */
+  pause?: () => void;
 }
 
 /** Multipart upload (field `file`) with progress reporting via XHR. */
