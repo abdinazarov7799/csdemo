@@ -129,7 +129,7 @@ export function KillFeed({ match, round, focusSteamid, onStep }: {
                       </>
                     )}
                   </span>
-                  <span className="kf-dist num">{k.distance_m != null ? `${k.distance_m.toFixed(1)} m` : ""}</span>
+                  <span className="kf-dist num">{kind !== "world" && kind !== "suicide" && k.distance_m != null ? `${k.distance_m.toFixed(1)} m` : ""}</span>
                 </li>
               );
             })}

@@ -37,7 +37,7 @@ and listen on port 8000):
     depends_on:
       - api
     ports:
-      - "8080:80"
+      - "${CSDEMO_WEB_PORT:-8080}:80"
     restart: unless-stopped
 ```
 
