@@ -48,6 +48,12 @@ def _resume_pending() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    pkg_log = logging.getLogger("csdemo")
+    if not pkg_log.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+        pkg_log.addHandler(h)
+        pkg_log.setLevel(logging.INFO)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     init_db()
     threading.Thread(target=_resume_pending, name="resume-pending", daemon=True).start()
