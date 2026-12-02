@@ -15,6 +15,9 @@ from csdemo.api.models_clips import RESOLUTIONS, Clip, DemoArchive
 
 log = logging.getLogger("csdemo.clips")
 
+# A clip is claimed at most this many times (timeouts, crashes, recorder restarts).
+MAX_CLIP_ATTEMPTS = 3
+
 
 def aware(d: datetime | None) -> datetime | None:
     """SQLite returns naive datetimes; everything is stored in UTC."""

@@ -68,7 +68,6 @@ class RecorderSettings(BaseSettings):
     launch_timeout_s: int = 240
     # Batch timeout = launch_timeout + sum(clip durations) * speed_factor + 120 s.
     speed_factor: float = 4.0
-    max_attempts: int = 2
     # Steam account the recorder may use (SteamID64 or 32-bit account id). When
     # set, recording is refused while Steam is logged into another account.
     steam_account_id: str = ""

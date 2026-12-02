@@ -232,7 +232,16 @@ def test_failure_requeue_and_reset(client):
     failed = client.post(f"/api/internal/clips/{cid}/status", json={"status": "failed", "error": "CS2 crashed"}, headers=AUTH).json()
     assert failed["status"] == "failed" and failed["error"] == "CS2 crashed"
     # a failed clip can be requested again (new clip)
-    assert client.post(f"/api/highlights/{hid}/clip").json()["id"] != cid
+    cid2 = client.post(f"/api/highlights/{hid}/clip").json()["id"]
+    assert cid2 != cid
+
+    # a batch that keeps timing out is re-queued at most MAX_CLIP_ATTEMPTS times
+    claim2 = {"clip_id": cid2, "recorder_id": "rec-A"}
+    for attempt in (1, 2, 3):
+        assert client.post("/api/internal/recorder/claim", json=claim2, headers=AUTH).json()["batch"]
+        r = client.post(f"/api/internal/clips/{cid2}/status", json={"status": "queued", "note": "retrying after: timeout"}, headers=AUTH).json()
+        assert r["status"] == ("queued" if attempt < 3 else "failed"), attempt
+    assert r["error"] == "gave up after 3 attempts: retrying after: timeout"
 
 
 def test_stale_clips_fail(client):

@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from csdemo import queue
 from csdemo.api.models import utcnow
-from csdemo.clips.service import archive_of, claim_batch, clip_dict
+from csdemo.clips.service import MAX_CLIP_ATTEMPTS, archive_of, claim_batch, clip_dict
 
 from .config import get_settings
 from .db import get_db
@@ -91,6 +91,10 @@ async def set_status(clip_id: int, body: StatusIn, db: Session = Depends(get_db)
     if c.status in ("done",):
         raise HTTPException(409, "clip already done")
     requeue = body.status == "queued" and c.status != "queued"
+    if requeue and (c.attempts or 0) >= MAX_CLIP_ATTEMPTS:
+        # a batch that keeps timing out / crashing must not loop forever
+        body = body.model_copy(update={"status": "failed", "error": f"gave up after {c.attempts} attempts: {body.note or ''}".strip()})
+        requeue = False
     c.status = body.status
     if body.progress is not None:
         c.progress = body.progress
@@ -195,8 +199,8 @@ async def reset(body: ResetIn, db: Session = Depends(get_db)) -> dict:
     ).all()
     ids = []
     for c in rows:
-        if (c.attempts or 0) >= 3:
-            c.status, c.error = "failed", "recording was interrupted 3 times"
+        if (c.attempts or 0) >= MAX_CLIP_ATTEMPTS:
+            c.status, c.error = "failed", f"recording was interrupted {MAX_CLIP_ATTEMPTS} times"
             continue
         c.status, c.progress, c.recorder_id = "queued", 0.0, None
         c.note = "re-queued after a recorder restart"
