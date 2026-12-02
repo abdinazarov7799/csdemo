@@ -95,3 +95,15 @@ class TelegramLinkCode(Base):
     steamid: Mapped[str] = mapped_column(String(32), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SessionVersion(Base):
+    """Server-side session revocation: a session cookie is valid only while its
+    version equals the user's current version. Logout increments it, which
+    invalidates every session of that user (also stolen copies of the cookie)."""
+
+    __tablename__ = "session_versions"
+
+    steamid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

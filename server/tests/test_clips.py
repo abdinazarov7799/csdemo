@@ -286,7 +286,14 @@ def auth_client(app_env, monkeypatch):
         yield c
 
 
-def _callback_params(state: str, steamid: str) -> dict:
+def fresh_nonce(age_s: float = 0) -> str:
+    import secrets
+
+    t = datetime.now(timezone.utc) - timedelta(seconds=age_s)
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ") + secrets.token_hex(4)
+
+
+def _callback_params(state: str, steamid: str, nonce: str | None = None) -> dict:
     return {
         "state": state,
         "openid.ns": "http://specs.openid.net/auth/2.0",
@@ -295,7 +302,7 @@ def _callback_params(state: str, steamid: str) -> dict:
         "openid.claimed_id": f"https://steamcommunity.com/openid/id/{steamid}",
         "openid.identity": f"https://steamcommunity.com/openid/id/{steamid}",
         "openid.return_to": f"https://cs.example.com/api/auth/steam/callback?state={state}",
-        "openid.response_nonce": "2026-12-02T00:00:00Zabc",
+        "openid.response_nonce": nonce or fresh_nonce(),
         "openid.assoc_handle": "1234567890",
         "openid.signed": "signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle",
         "openid.sig": "c2lnbmF0dXJl",

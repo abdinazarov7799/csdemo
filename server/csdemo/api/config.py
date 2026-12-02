@@ -52,9 +52,10 @@ class Settings(BaseSettings):
     admin_steamid: str = ""
     session_secret: str = ""
     session_days: int = 30
-    cookie_secure: bool = False  # set true behind HTTPS (Cloudflare Tunnel)
+    cookie_secure: bool = False  # forces Secure; it is automatic when public_url is https
     # Public base URL used for the Steam OpenID return_to/realm, e.g.
-    # https://csdemo.example.com. Empty = derived from the request.
+    # https://csdemo.example.com. Required when auth is enabled (startup fails
+    # without it; the Host header is never used).
     public_url: str = ""
     steam_openid_endpoint: str = "https://steamcommunity.com/openid/login"
 
