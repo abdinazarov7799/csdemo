@@ -18,6 +18,16 @@ import time
 from aiohttp import web
 
 BOT_USER = {"id": 4242, "is_bot": True, "first_name": "csdemo", "username": "csdemo_test_bot"}
+# getMe returns the full bot info (Bot API 10.x); aiogram validates all of these.
+BOT_FULL_INFO = {
+    **BOT_USER,
+    **dict.fromkeys(
+        ["can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
+         "needs_inline_query_location", "can_connect_to_business", "has_main_web_app", "has_topics_enabled",
+         "allows_users_to_create_topics", "has_topic_sidebar", "can_manage_bots", "supports_join_request_queries"],
+        False,
+    ),
+}  # fmt: skip
 
 
 class FakeTelegram:
@@ -82,7 +92,7 @@ class FakeTelegram:
         self.calls.append({"method": method, "params": params, "files": files})
 
         if method == "getMe":
-            return web.json_response({"ok": True, "result": BOT_USER})
+            return web.json_response({"ok": True, "result": BOT_FULL_INFO})
         if method in ("deleteWebhook", "close", "logOut", "setMyCommands"):
             return web.json_response({"ok": True, "result": True})
         if method == "getUpdates":

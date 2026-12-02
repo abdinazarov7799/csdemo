@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = os.environ.get("RECORDER_ENV_FILE", ".env")
@@ -80,6 +80,11 @@ class RecorderSettings(BaseSettings):
 
     # --- fake backend (Linux tests) -----------------------------------------------------
     fake_max_seconds: float | None = None
+
+    @field_validator("fake_max_seconds", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
     @property
     def game_names(self) -> set[str]:
