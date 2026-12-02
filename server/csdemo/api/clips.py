@@ -17,8 +17,11 @@ from csdemo.clips.service import archive_of, clip_dict, clip_file_path, iso, pre
 from .auth import User, current_user
 from .config import get_settings
 from .db import get_db
-from .models import Highlight, Match
+from .models import Highlight, Kill, Match
 from .models_clips import CLIP_ACTIVE, Clip
+from .models_montage import SEGMENT_KIND, ClipOption
+from csdemo.montage.schemas import Effects, KillRef
+from csdemo.montage.service import recorder_options
 
 log = logging.getLogger("csdemo.api.clips")
 
@@ -31,6 +34,17 @@ class ClipRequest(BaseModel):
     # "vertical" (9:16) is accepted; phase 2 records it as a centre crop of the
     # horizontal frame. Smart reframing is phase 5.
     orientation: Literal["horizontal", "vertical"] = "horizontal"
+    # Phase 5: 9:16 framing (crop on the crosshair + kill feed, or blurred letterbox) and effects.
+    framing: Literal["crop", "blur"] = "crop"
+    effects: Effects | None = None
+
+
+def _comparable(options: dict | None) -> dict | None:
+    if options is None:
+        return None
+    o = dict(options)
+    o["pov_switches"] = [{k: v for k, v in sw.items() if k != "slot"} for sw in o.get("pov_switches") or []]
+    return o
 
 
 def _with_map(db: Session, clips: list[Clip]) -> list[dict]:
@@ -57,7 +71,19 @@ async def request_clip(
     if archive_of(db, h.match_id) is None:
         raise HTTPException(409, "the demo of this match is not archived any more, clips cannot be recorded")
 
-    existing = db.scalars(
+    effects = body.effects or Effects()
+    if effects.enemy_pov == "replay":
+        raise HTTPException(400, "enemy_pov=replay needs a montage (it adds a segment); use switch")
+    kills = [
+        KillRef(tick=k.tick, victim_steamid=k.victim_steamid, victim_name=k.victim_name)
+        for k in db.scalars(
+            select(Kill).where(Kill.match_id == h.match_id, Kill.round == h.round, Kill.attacker_steamid == h.steamid,
+                               Kill.tick >= h.start_tick, Kill.tick <= h.end_tick).order_by(Kill.tick)
+        ).all()
+    ]  # fmt: skip
+    options = recorder_options(effects, kills=kills, tickrate=float(match.tickrate or 64), framing=body.framing,
+                               start_tick=h.start_tick, end_tick=h.end_tick, steamid=h.steamid)  # fmt: skip
+    candidates = db.scalars(
         select(Clip)
         .where(
             Clip.highlight_id == h.id,
@@ -67,9 +93,12 @@ async def request_clip(
             Clip.status.in_((*CLIP_ACTIVE, "done")),
         )
         .order_by(Clip.id.desc())
-    ).first()
-    if existing is not None:
-        return clip_dict(existing, match)
+    ).all()
+    for existing in candidates:
+        o = db.get(ClipOption, existing.id)
+        # same options (pov slots are filled in later, compare without them); phase-2 clips have none
+        if _comparable(o.options if o else None) == _comparable(options) or (o is None and body.effects is None and body.framing == "crop"):
+            return clip_dict(existing, match)
 
     clip = Clip(
         match_id=h.match_id,
@@ -88,6 +117,8 @@ async def request_clip(
         status="queued",
     )
     db.add(clip)
+    db.flush()
+    db.add(ClipOption(clip_id=clip.id, options=options))
     db.commit()
     if queue.enabled():
         await queue.enqueue_prepare(h.match_id, defer_s=get_settings().clip_batch_delay_s)
@@ -104,7 +135,9 @@ def match_clip_info(match_id: int, db: Session = Depends(get_db)) -> dict:
     if db.get(Match, match_id) is None:
         raise HTTPException(404, "match not found")
     a = archive_of(db, match_id)
-    clips = db.scalars(select(Clip).where(Clip.match_id == match_id).order_by(Clip.id.desc())).all()
+    clips = db.scalars(
+        select(Clip).where(Clip.match_id == match_id, Clip.kind != SEGMENT_KIND).order_by(Clip.id.desc())
+    ).all()
     return {
         "demo_available": a is not None,
         "demo_expires_at": iso(a.expires_at) if a is not None else None,
@@ -118,11 +151,14 @@ def list_clips(
     match_id: int | None = None,
     mine: bool = False,
     status: str | None = None,
+    kind: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[dict]:
-    q = select(Clip)
+    q = select(Clip).where(Clip.kind != SEGMENT_KIND)  # montage segments are internal
+    if kind:
+        q = q.where(Clip.kind == kind)
     if match_id is not None:
         q = q.where(Clip.match_id == match_id)
     if mine:

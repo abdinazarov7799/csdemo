@@ -32,6 +32,7 @@ JOB_PARSE = "parse_match"  # (match_id)
 JOB_PREPARE = "prepare_clips"  # (match_id)
 JOB_RECORD = "record_clip"  # (clip_id) – the recorder claims a batch around this clip
 JOB_NOTIFY = "notify_clip"  # (clip_id)
+JOB_COMPOSE = "compose_render"  # (render job id) - phase 5 montage composition, parse queue
 
 _pool: ArqRedis | None = None
 
@@ -102,3 +103,9 @@ async def enqueue_record(clip_id: int, defer_s: float | None = None):
 
 async def enqueue_notify(clip_id: int):
     return await enqueue(BOT_QUEUE, JOB_NOTIFY, clip_id)
+
+
+async def enqueue_compose(job_id: int, defer_s: float | None = 2.0):
+    # Not a fixed job id: every finished segment triggers a check, and compose_job
+    # itself makes sure only one of them composes (status recording -> composing).
+    return await enqueue(PARSE_QUEUE, JOB_COMPOSE, job_id, defer_s=defer_s)

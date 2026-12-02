@@ -22,6 +22,7 @@ from csdemo.archive import cleanup_expired_archives
 from csdemo.clips import service
 from csdemo.importer import service as importer
 from csdemo.importer.config import get_import_settings
+from csdemo.montage import service as montage
 
 log = logging.getLogger("csdemo.worker")
 
@@ -35,6 +36,14 @@ async def prepare_clips(ctx, match_id: int) -> list[int]:
     for cid in ready:
         await queue.enqueue_record(cid)
     return ready
+
+
+async def compose_render(ctx, job_id: int) -> int | None:
+    """Phase 5: concatenate a render job's recorded segments (+ music) into one clip, then notify."""
+    clip_id = await asyncio.to_thread(montage.compose_job, job_id)
+    if clip_id is not None:
+        await queue.enqueue_notify(clip_id)
+    return clip_id
 
 
 async def cleanup_archives(ctx) -> int:
@@ -52,6 +61,8 @@ async def housekeeping(ctx) -> None:
         await queue.enqueue_prepare(mid)
     for cid in await asyncio.to_thread(service.orphaned_queued_clips):
         await queue.enqueue_record(cid)
+    for jid in await asyncio.to_thread(montage.jobs_ready_to_compose):
+        await queue.enqueue_compose(jid, defer_s=None)
 
 
 STEAM_POLL_KEY = "csdemo:steam_poll:last"
@@ -91,6 +102,7 @@ class WorkerSettings:
     functions = [
         func(parse_match, name=queue.JOB_PARSE, keep_result=0, timeout=3600, max_tries=2),
         func(prepare_clips, name=queue.JOB_PREPARE, keep_result=0, timeout=1800, max_tries=3),
+        func(compose_render, name=queue.JOB_COMPOSE, keep_result=0, timeout=3600, max_tries=2),
     ]
     cron_jobs = [
         cron(cleanup_archives, hour={4}, minute={15}, run_at_startup=True),
