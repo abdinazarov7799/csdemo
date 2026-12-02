@@ -73,7 +73,7 @@ def build_round_replay(td: TickData, data: dict, events: dict, rnd: dict, hz: in
         )
         frames["flags"].append(_ints(flags))
 
-    fe = td.idx(rnd["freeze_end_tick"])
+    fe = td.idx(rnd["start_tick"] + 1)  # money before buying
     eq = td.idx(min(rnd["freeze_end_tick"] + 5 * tr, rnd["end_tick"]))
     players = []
     for s, j in zip(sids, cols, strict=True):
