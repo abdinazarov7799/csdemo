@@ -1,0 +1,177 @@
+"""Clip API (phase 2): request a recording of a highlight, list/stream/delete clips."""
+
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from csdemo import queue
+from csdemo.clips.service import archive_of, clip_dict, clip_file_path, iso, prepare_clips
+
+from .auth import User, current_user
+from .config import get_settings
+from .db import get_db
+from .models import Highlight, Match
+from .models_clips import CLIP_ACTIVE, Clip
+
+log = logging.getLogger("csdemo.api.clips")
+
+router = APIRouter(prefix="/api", dependencies=[Depends(current_user)], tags=["clips"])
+
+
+class ClipRequest(BaseModel):
+    resolution: Literal["720p", "1080p", "1440p"] = "1080p"
+    fps: Literal[60, 120] = 60
+    # "vertical" (9:16) is accepted; phase 2 records it as a centre crop of the
+    # horizontal frame. Smart reframing is phase 5.
+    orientation: Literal["horizontal", "vertical"] = "horizontal"
+
+
+def _with_map(db: Session, clips: list[Clip]) -> list[dict]:
+    ids = {c.match_id for c in clips}
+    matches = {m.id: m for m in db.scalars(select(Match).where(Match.id.in_(ids))).all()} if ids else {}
+    return [clip_dict(c, matches.get(c.match_id)) for c in clips]
+
+
+@router.post("/highlights/{highlight_id}/clip", status_code=201)
+async def request_clip(
+    highlight_id: int,
+    background: BackgroundTasks,
+    body: ClipRequest | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict:
+    body = body or ClipRequest()
+    h = db.get(Highlight, highlight_id)
+    if h is None:
+        raise HTTPException(404, "highlight not found")
+    match = db.get(Match, h.match_id)
+    if match is None or match.status != "parsed":
+        raise HTTPException(409, "match is not parsed")
+    if archive_of(db, h.match_id) is None:
+        raise HTTPException(409, "the demo of this match is not archived any more, clips cannot be recorded")
+
+    existing = db.scalars(
+        select(Clip)
+        .where(
+            Clip.highlight_id == h.id,
+            Clip.resolution == body.resolution,
+            Clip.fps == body.fps,
+            Clip.orientation == body.orientation,
+            Clip.status.in_((*CLIP_ACTIVE, "done")),
+        )
+        .order_by(Clip.id.desc())
+    ).first()
+    if existing is not None:
+        return clip_dict(existing, match)
+
+    clip = Clip(
+        match_id=h.match_id,
+        highlight_id=h.id,
+        round=h.round,
+        kind=h.kind,
+        detail=h.detail,
+        steamid=h.steamid,
+        player_name=h.player_name,
+        start_tick=h.start_tick,
+        end_tick=h.end_tick,
+        resolution=body.resolution,
+        fps=body.fps,
+        orientation=body.orientation,
+        requested_by=user.steamid,
+        status="queued",
+    )
+    db.add(clip)
+    db.commit()
+    if queue.enabled():
+        await queue.enqueue_prepare(h.match_id, defer_s=get_settings().clip_batch_delay_s)
+    else:
+        clip.note = "no job queue configured (CSDEMO_REDIS_URL); the clip cannot be recorded"
+        db.commit()
+        background.add_task(prepare_clips, h.match_id)
+    return clip_dict(clip, match)
+
+
+@router.get("/matches/{match_id}/clip-info")
+def match_clip_info(match_id: int, db: Session = Depends(get_db)) -> dict:
+    """Whether clips can be recorded for this match, plus its clips (for the match page)."""
+    if db.get(Match, match_id) is None:
+        raise HTTPException(404, "match not found")
+    a = archive_of(db, match_id)
+    clips = db.scalars(select(Clip).where(Clip.match_id == match_id).order_by(Clip.id.desc())).all()
+    return {
+        "demo_available": a is not None,
+        "demo_expires_at": iso(a.expires_at) if a is not None else None,
+        "queue_enabled": queue.enabled(),
+        "clips": _with_map(db, list(clips)),
+    }
+
+
+@router.get("/clips")
+def list_clips(
+    match_id: int | None = None,
+    mine: bool = False,
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[dict]:
+    q = select(Clip)
+    if match_id is not None:
+        q = q.where(Clip.match_id == match_id)
+    if mine:
+        q = q.where(Clip.requested_by == user.steamid)
+    if status:
+        q = q.where(Clip.status == status)
+    rows = db.scalars(q.order_by(Clip.created_at.desc(), Clip.id.desc()).limit(limit)).all()
+    return _with_map(db, list(rows))
+
+
+def _get_clip(db: Session, clip_id: int) -> Clip:
+    c = db.get(Clip, clip_id)
+    if c is None:
+        raise HTTPException(404, "clip not found")
+    return c
+
+
+@router.get("/clips/{clip_id}")
+def get_clip(clip_id: int, db: Session = Depends(get_db)) -> dict:
+    c = _get_clip(db, clip_id)
+    return clip_dict(c, db.get(Match, c.match_id))
+
+
+@router.get("/clips/{clip_id}/file")
+def clip_file(clip_id: int, download: bool = False, db: Session = Depends(get_db)):
+    c = _get_clip(db, clip_id)
+    path = clip_file_path(c)
+    if c.status != "done" or path is None or not path.is_file():
+        raise HTTPException(404, "clip file not available")
+    # FileResponse answers Range requests with 206 (seeking in <video>).
+    name = f"csdemo_{c.match_id}_r{c.round}_{c.kind}_{c.id}.mp4"
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=name,
+        content_disposition_type="attachment" if download else "inline",
+    )
+
+
+@router.delete("/clips/{clip_id}")
+def delete_clip(clip_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    c = _get_clip(db, clip_id)
+    if not user.is_admin and c.requested_by != user.steamid:
+        raise HTTPException(403, "only the requester or the admin can delete this clip")
+    if c.status in ("recording", "encoding"):
+        raise HTTPException(409, "the clip is being recorded right now")
+    path = clip_file_path(c)
+    db.delete(c)
+    db.commit()
+    if path is not None:
+        path.unlink(missing_ok=True)
+    return {"ok": True}

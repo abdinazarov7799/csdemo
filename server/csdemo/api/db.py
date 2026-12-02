@@ -8,6 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import get_settings
+from . import models_clips  # noqa: F401  (registers the phase-2 tables)
 from .models import Base
 
 

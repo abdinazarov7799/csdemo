@@ -12,19 +12,74 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CSDEMO_", env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://csdemo:csdemo@localhost:5432/csdemo"
-    # Uploaded demos are stored here until they are parsed, then deleted.
+    # Uploads are stored in <data_dir>/uploads until they are parsed.
     data_dir: Path = Path("./data")
     max_upload_mb: int = 1024
     # Max size of a demo after decompression (zip-bomb guard).
     max_demo_mb: int = 3072
-    # Keep the demo file when parsing fails (for debugging). Successful parses
-    # always delete the demo.
+    # Keep the demo file when parsing fails (for debugging).
     keep_failed_demos: bool = False
     cors_origins: str = ""  # comma separated; empty = no CORS middleware
+
+    # --- phase 2: job queue -------------------------------------------------
+    # Redis URL for the arq job queues. Empty = no queue: parsing runs in-process
+    # (FastAPI background task) and clips cannot be recorded (dev/tests only).
+    redis_url: str = ""
+    # Seconds a new clip waits before it is handed to the recorder, so that
+    # several clips requested in a row for one demo are recorded in one CS2 run.
+    clip_batch_delay_s: float = 5.0
+    # A clip that reports no progress for this long is marked failed.
+    clip_stale_minutes: int = 120
+
+    # --- phase 2: demo archive (needed by the recorder) ----------------------
+    # Parsed demos are kept zstd-compressed here for this many days so that
+    # clips can be recorded later, then deleted. 0 = delete right after parsing
+    # (phase-1 behaviour; recording is then impossible).
+    demo_archive_dir: Path | None = None  # default: <data_dir>/archive
+    demo_retention_days: int = 30
+    demo_archive_zstd_level: int = 10
+
+    # --- phase 2: clips -------------------------------------------------------
+    clip_dir: Path | None = None  # default: <data_dir>/clips (bind-mount the HDD here)
+    max_clip_upload_mb: int = 4096
+    # Shared secret of the Windows recorder (Authorization: Bearer <token>).
+    recorder_token: str = ""
+
+    # --- phase 2: auth ---------------------------------------------------------
+    # Dev/test bypass: every request is treated as the admin (never in production).
+    auth_disabled: bool = False
+    allowed_steamids: str = ""  # comma separated SteamID64s
+    admin_steamid: str = ""
+    session_secret: str = ""
+    session_days: int = 30
+    cookie_secure: bool = False  # set true behind HTTPS (Cloudflare Tunnel)
+    # Public base URL used for the Steam OpenID return_to/realm, e.g.
+    # https://csdemo.example.com. Empty = derived from the request.
+    public_url: str = ""
+    steam_openid_endpoint: str = "https://steamcommunity.com/openid/login"
+
+    # --- phase 2: telegram -----------------------------------------------------
+    telegram_bot_username: str = ""  # without @, for the t.me deep link in the web UI
+    telegram_link_code_minutes: int = 15
 
     @property
     def upload_dir(self) -> Path:
         return self.data_dir / "uploads"
+
+    @property
+    def archive_dir(self) -> Path:
+        return self.demo_archive_dir or (self.data_dir / "archive")
+
+    @property
+    def clips_dir(self) -> Path:
+        return self.clip_dir or (self.data_dir / "clips")
+
+    @property
+    def allowed(self) -> set[str]:
+        ids = {s.strip() for s in self.allowed_steamids.split(",") if s.strip()}
+        if self.admin_steamid.strip():
+            ids.add(self.admin_steamid.strip())
+        return ids
 
 
 @lru_cache

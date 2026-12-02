@@ -1,4 +1,10 @@
-"""Upload -> parse -> stats -> highlights -> DB pipeline (runs as a background task)."""
+"""Upload -> parse -> stats -> highlights -> DB pipeline.
+
+Runs on the ``csdemo:parse`` arq queue (csdemo.worker), or as a FastAPI
+background task when no Redis is configured. Since phase 2 a successfully
+parsed demo is archived (zstd) for CSDEMO_DEMO_RETENTION_DAYS so that clips can
+be recorded; see csdemo.archive.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +14,7 @@ from pathlib import Path
 
 from sqlalchemy import delete
 
+from csdemo.archive import archive_demo, expiry
 from csdemo.decompress import decompress_to
 from csdemo.highlights import detect_highlights
 from csdemo.parser import TICKRATE, parse_demo
@@ -18,6 +25,7 @@ from csdemo.stats.core import is_enemy_kill
 from .config import get_settings
 from .db import get_sessionmaker
 from .models import Highlight, Kill, Match, MatchPlayer, MatchRaw, Round, utcnow
+from .models_clips import DemoArchive
 
 log = logging.getLogger("csdemo.ingest")
 
@@ -137,7 +145,7 @@ def _unlink(path: Path | None) -> None:
 
 
 def process_match(match_id: int) -> None:
-    """Background task: decompress, parse and store; always deletes the demo on success."""
+    """Decompress, parse and store; the upload is always deleted (archived copy kept on success)."""
     settings = get_settings()
     Session = get_sessionmaker()
     with Session() as s:
@@ -153,10 +161,24 @@ def process_match(match_id: int) -> None:
     try:
         decompress_to(upload, work, max_bytes=settings.max_demo_mb * 1024 * 1024)
         data = parse_demo(str(work))
+        archived = None
+        if settings.demo_retention_days > 0:
+            try:
+                archived = archive_demo(work, upload, settings.archive_dir, match_id, settings.demo_archive_zstd_level)
+            except OSError:
+                # Parsing succeeded; a full HDD must not fail the match, only recording.
+                log.error("match %s: could not archive the demo", match_id, exc_info=True)
         with Session() as s:
             match = s.get(Match, match_id)
             store_parsed(s, match, data)
             match.upload_path = None
+            if archived is not None:
+                path, size, digest = archived
+                row = s.get(DemoArchive, match_id) or DemoArchive(match_id=match_id)
+                row.path, row.size, row.sha256 = str(path), size, digest
+                row.created_at, row.deleted_at = utcnow(), None
+                row.expires_at = expiry(settings.demo_retention_days)
+                s.add(row)
             s.commit()
         ok = True
         log.info("match %s parsed: %s rounds", match_id, len(data["rounds"]))
@@ -173,6 +195,6 @@ def process_match(match_id: int) -> None:
                 s.commit()
     finally:
         _unlink(work)
-        # Requirement: demo files are deleted after parsing; parsed data is kept.
+        # The upload itself is always deleted; on success a compressed copy lives in the archive.
         if ok or not settings.keep_failed_demos:
             _unlink(upload)

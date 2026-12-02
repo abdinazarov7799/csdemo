@@ -24,6 +24,7 @@ ENV CSDEMO_DATA_DIR=/data
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status==200 else 1)"
-# One worker: background parsing runs in-process (a Redis queue replaces this in phase 2).
+# The same image runs the API (default CMD), the parse worker (arq csdemo.worker.WorkerSettings)
+# and the Telegram bot (python -m csdemo.bot); see docker-compose.yml.
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["uvicorn", "csdemo.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
