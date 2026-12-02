@@ -15,7 +15,8 @@ from typing import Any
 import numpy as np
 
 from csdemo.parser.core import SIDE_CT, SIDE_T, other_side
-from csdemo.stats.core import TRADE_WINDOW_S, capped_damages, is_enemy_kill
+from csdemo.stats.core import TRADE_WINDOW_S, capped_damages
+from csdemo.stats.core import is_credited_kill as is_enemy_kill  # bot-controlled kills credit nobody
 
 from .extract import TickData
 

@@ -3,7 +3,8 @@
 Rules (per round, per player):
 
 * ``3k`` / ``4k`` / ``ace`` – 3, 4 or 5 enemy kills by one player in one round
-  (kills after the round ended – "exit frags" – are included, like on HLTV).
+  (kills after the round ended – "exit frags" – are included, like on HLTV;
+  kills made while controlling a bot are not).
 * ``clutch``       – a 1vX (X ≥ 1) that the clutcher's side won; ``detail`` is "1vX".
 * ``ninja_defuse`` – bomb defused while at least one terrorist was still alive.
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from csdemo.parser.core import SIDE_T, TICKRATE
-from csdemo.stats.core import find_clutches, is_enemy_kill
+from csdemo.stats.core import find_clutches, is_credited_kill
 
 PRE_ROLL_S = 4.0
 POST_ROLL_S = 3.0
@@ -40,7 +41,7 @@ def detect_highlights(data: dict) -> list[dict]:
     # --- multi-kills
     per: dict[tuple[int, str], list[dict]] = defaultdict(list)
     for k in kills:
-        if is_enemy_kill(k):
+        if is_credited_kill(k):
             per[(k["round"], k["attacker_steamid"])].append(k)
     for (rn, sid), ks in per.items():
         n = len(ks)
@@ -61,7 +62,7 @@ def detect_highlights(data: dict) -> list[dict]:
         )
 
     # --- clutches won
-    for c in find_clutches(data["rounds"], kills):
+    for c in find_clutches(data["rounds"], kills, data):
         if not c["won"]:
             continue
         rnd = rounds[c["round"]]
