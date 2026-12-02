@@ -233,6 +233,8 @@ def _default_title(kind: str, segs: list[SegmentIn], players: dict) -> str:
         if n and n not in names and not (seg.label or "").startswith("replay"):
             names.append(n)
     who = ", ".join(names[:3]) + ("…" if len(names) > 3 else "")
+    if kind == "round" and segs:
+        return f"Raund {segs[0].round or ''}: {who}".replace("  ", " ")
     return {"montage": "Montaj", "narezka": "Narezka", "round": "Raund"}.get(kind, kind) + (f": {who}" if who else "")
 
 

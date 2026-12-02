@@ -74,6 +74,8 @@ def clip_title(c: Clip, map_name: str) -> str:
     kind = KIND_UZ.get(c.kind, c.kind)
     if c.kind in ("montage", "narezka"):  # phase 5: may span rounds and matches
         return f"{kind}: {c.detail or c.player_name}"
+    if c.kind == "round":  # phase 5: a full round from one player's POV
+        return f"{c.player_name} — to'liq raund {c.round}" + (f" ({map_name})" if map_name else "")
     detail = f" {c.detail}" if c.detail and c.detail.lower() != c.kind.lower() else ""
     where = f" · {map_name}" if map_name else ""
     return f"{c.player_name} — {kind}{detail} (Raund {c.round}{where})"

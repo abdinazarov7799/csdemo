@@ -6,6 +6,7 @@
 # Needs: a Postgres database, redis-server, ffmpeg/ffprobe, server/.venv and recorder/.venv.
 #   E2E_DB_URL=postgresql+psycopg://csdemo:csdemo@localhost:5432/csdemo_phase2 \
 #   E2E_DEMO=/path/to/demo.dem recorder/scripts/e2e_linux.sh
+# Phase 5 (montage with music, full round, slow motion): E2E_DRIVER=e2e_montage.py
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 E2E="${E2E_DIR:-$(mktemp -d)}"
@@ -62,7 +63,7 @@ RECORDER_FAKE_MAX_SECONDS="${E2E_FAKE_MAX_SECONDS:-}" RECORDER_ENV_FILE=/dev/nul
 
 for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$API_PORT/api/health" >/dev/null && break; sleep 0.5; done
 E2E_DIR="$E2E" API="http://127.0.0.1:$API_PORT" TG="http://127.0.0.1:$TG_PORT" CLIPS="$CLIPS" DEMO="$DEMO" \
-  "$SPY" "$ROOT/recorder/scripts/e2e_drive.py"
+  "$SPY" "$ROOT/recorder/scripts/${E2E_DRIVER:-e2e_drive.py}"
 if [ -n "${E2E_KEEP:-}" ]; then
   echo "E2E_KEEP: stack keeps running (API http://127.0.0.1:$API_PORT); stop with Ctrl+C / kill $$"
   wait

@@ -108,6 +108,14 @@ opened closes, or close that window: the recorder notices the crash and re-queue
 `pythonw.exe` runs without a console window. Watch the log file, or use `python.exe` to keep a
 window open.
 
+## Montages and effects (phase 5)
+
+Nothing extra to install. Montage segments arrive as ordinary clips (one CS2 run per demo); the
+recorder applies per-clip effects (HUD mode, X-ray, kill-feed highlight, voice chat, victim POV,
+slow motion) and the 9:16 framing, then uploads. The server joins the segments and mixes the music.
+Slow motion records `fps / speed` frames per game second, so a 0.25x segment takes about four
+times longer to record. Details and sources: [DESIGN.md](DESIGN.md), "Phase 5".
+
 ## 4. Troubleshooting
 
 - **Clip stays "Navbatda" (queued):** the recorder is not running, or it cannot reach Redis. Check
@@ -131,4 +139,6 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q tests
 # whole stack (redis, API, worker, bot, recorder, fake Telegram) with a real demo:
 E2E_DEMO=/path/to/demo.dem E2E_CLIPS=5 E2E_FAKE_MAX_SECONDS=8 scripts/e2e_linux.sh
+# phase 5: 5 kills -> vertical montage with music, a full round, slow motion, Telegram
+E2E_DRIVER=e2e_montage.py E2E_DEMO=/path/to/demo.dem scripts/e2e_linux.sh
 ```

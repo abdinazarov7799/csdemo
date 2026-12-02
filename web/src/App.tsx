@@ -5,6 +5,7 @@ import ClipsPage from "./pages/ClipsPage";
 import FeedPage from "./pages/FeedPage";
 import MontagePage from "./pages/MontagePage";
 import { useBasket } from "./lib/basket";
+import "./components/montage/montage.css";
 import LoginPage from "./pages/LoginPage";
 import MatchesPage from "./pages/MatchesPage";
 import MatchPage from "./pages/MatchPage";
