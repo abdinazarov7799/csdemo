@@ -1,2 +1,13 @@
-web/node_modules
-web/dist
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+# local config / data
+.env
+data/
+*.dem
+*.dem.gz
+*.dem.zst
+*.dem.bz2
