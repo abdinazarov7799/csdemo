@@ -57,7 +57,8 @@ def test_tick_arrays(demo):
     # every round window is covered by consecutive ticks
     for r in data["rounds"]:
         inside = (td.ticks >= r["freeze_end_tick"]) & (td.ticks < r["end_tick"])
-        assert inside.sum() >= 0.95 * (r["end_tick"] - r["freeze_end_tick"])
+        # some servers (esplay) skip ~7 % of the ticks when recording
+        assert inside.sum() >= 0.9 * (r["end_tick"] - r["freeze_end_tick"])
     alive = td.a["alive"]
     assert 0.3 < alive.mean() < 1.0
     # alive players have positions, health and a side
