@@ -27,10 +27,29 @@ services:
       CSDEMO_MAX_DEMO_MB: ${CSDEMO_MAX_DEMO_MB:-3072}
       CSDEMO_KEEP_FAILED_DEMOS: ${CSDEMO_KEEP_FAILED_DEMOS:-false}
       CSDEMO_CORS_ORIGINS: ${CSDEMO_CORS_ORIGINS:-}
+      # Auto-import (phase 3)
+      CSDEMO_SECRET_KEY: ${CSDEMO_SECRET_KEY:-}
+      STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
+      CSDEMO_STEAM_GC_URL: http://steam-gc:8090
+      CSDEMO_STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
+      CSDEMO_STEAM_POLL_MINUTES: ${CSDEMO_STEAM_POLL_MINUTES:-10}
     volumes:
       - ${CSDEMO_DEMO_PATH:-./data/demos}:/data
     ports:
       - "${CSDEMO_API_PORT:-8000}:8000"
+
+  # Steam bot + CS2 Game Coordinator: share code -> demo URL. Internal only (no ports).
+  steam-gc:
+    build: ./steam-gc
+    restart: unless-stopped
+    environment:
+      STEAM_BOT_USERNAME: ${STEAM_BOT_USERNAME:-}
+      STEAM_BOT_PASSWORD: ${STEAM_BOT_PASSWORD:-}
+      STEAM_BOT_SHARED_SECRET: ${STEAM_BOT_SHARED_SECRET:-}
+      STEAM_GC_TOKEN: ${STEAM_GC_TOKEN:-}
+    volumes:
+      # named volume: keeps the bot's refresh token (owned by the image's node user)
+      - steam-gc-state:/state
 
   web:
     build: ./web
@@ -39,3 +58,6 @@ services:
       - api
     ports:
       - "${CSDEMO_WEB_PORT:-8080}:80"
+
+volumes:
+  steam-gc-state:
