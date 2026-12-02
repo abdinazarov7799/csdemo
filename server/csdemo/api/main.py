@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from csdemo.decompress import sniff
+from csdemo.importer.api import router as imports_router
 
 from .auth import current_user
 from .config import get_settings
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     app.include_router(router)
+    app.include_router(imports_router)
     return app
 
 

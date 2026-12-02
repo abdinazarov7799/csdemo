@@ -1,0 +1,104 @@
+.import-section p {
+  margin: 0 0 10px;
+}
+.small {
+  font-size: 12px;
+}
+.import-warn {
+  color: var(--bad);
+}
+.import-steps {
+  margin: 4px 0 14px;
+  padding-left: 20px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.import-steps code,
+.import-section code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--panel-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--text);
+}
+.import-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.import-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.import-form .wide {
+  grid-column: 1 / -1;
+}
+.import-section input:not([type="checkbox"]) {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-2);
+  background: var(--bg-2);
+  color: var(--text);
+  font: 13px var(--mono);
+  min-width: 0;
+  width: 100%;
+}
+.import-section input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.import-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.import-toggle {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+  font-size: 13px !important;
+}
+.import-inline {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.token-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+}
+.token-box .token {
+  user-select: all;
+  word-break: break-all;
+  font-size: 13px;
+}
+.import-tokens {
+  margin-top: 12px;
+}
+.import-what .mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+@media (max-width: 640px) {
+  .import-form {
+    grid-template-columns: 1fr;
+  }
+  .import-inline {
+    flex-direction: column;
+  }
+}

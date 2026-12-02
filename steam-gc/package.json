@@ -1,0 +1,20 @@
+{
+  "name": "csdemo-steam-gc",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Internal microservice: CS2 match share code -> demo URL + match meta via the Steam Game Coordinator",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "globaloffensive": "3.3.0",
+    "steam-totp": "2.1.2",
+    "steam-user": "5.3.0"
+  }
+}
