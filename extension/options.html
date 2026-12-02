@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>csdemo import — sozlamalar</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #0c0f14; color: #e5e8ee; max-width: 560px; margin: 24px auto; padding: 0 16px; }
+  label { display: block; margin: 12px 0 4px; color: #8791a1; font-size: 12px; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid #323c4a; background: #10141a; color: #e5e8ee; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  button { height: 34px; padding: 0 14px; border-radius: 6px; border: 0; background: #f0a92e; color: #1a1204; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #222a35; color: #e5e8ee; }
+  #status { margin-top: 12px; }
+  .muted { color: #8791a1; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h2>csdemo import</h2>
+  <p class="muted">Token csdemo saytidagi <b>Import</b> sahifasida yaratiladi.</p>
+  <label for="server">csdemo server manzili</label>
+  <input id="server" type="text" placeholder="https://csdemo.example.uz">
+  <label for="token">API token</label>
+  <input id="token" type="password" placeholder="csd_…" autocomplete="off">
+  <div class="row"><input id="cancelDownload" type="checkbox"><span>Brauzerdagi yuklab olishni bekor qilish (demo faqat serverga ketadi)</span></div>
+  <div class="row"><input id="autoSend" type="checkbox"><span>Har qanday FACEIT demo yuklab olinganda avtomatik yuborish</span></div>
+  <div class="row">
+    <button id="save">Saqlash</button>
+    <button id="test" class="secondary">Ulanishni tekshirish</button>
+  </div>
+  <div id="status" class="muted"></div>
+  <script src="lib.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

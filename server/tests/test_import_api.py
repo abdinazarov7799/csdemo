@@ -219,6 +219,8 @@ def test_url_import_with_token(env):
     tok = c.post("/api/me/tokens", json={"name": "chrome"}).json()
     assert tok["token"].startswith("csd_")
     h = {"Authorization": f"Bearer {tok['token']}"}
+    assert c.get("/api/me/token-check", headers=h).json() == {"ok": True, "owner": "local"}
+    assert c.get("/api/me/token-check", headers={"Authorization": "Bearer x"}).status_code == 401
     r = c.post("/api/imports/url", json={"url": url, "source": "faceit", "faceit_match_id": fid}, headers=h)
     assert r.status_code == 202, r.text
     job = r.json()["job"]

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "csdemo import",
+  "version": "0.1.0",
+  "description": "FACEIT match room: one button sends the demo to your csdemo server.",
+  "permissions": ["downloads", "storage"],
+  "host_permissions": ["https://www.faceit.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.faceit.com/*"],
+      "js": ["lib.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": { "default_title": "csdemo import" }
+}

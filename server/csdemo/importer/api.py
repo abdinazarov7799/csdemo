@@ -188,6 +188,12 @@ def import_url(body: UrlImportIn, user: User = Depends(token_or_session_user)) -
     return {"created": created, "job": service.job_to_dict(job)}
 
 
+@router.get("/me/token-check")
+def token_check(user: User = Depends(token_or_session_user)) -> dict:
+    """Used by the browser extension's "test connection" button."""
+    return {"ok": True, "owner": owner_of(user)}
+
+
 class ShareCodeIn(BaseModel):
     share_code: str = Field(max_length=300)
 
